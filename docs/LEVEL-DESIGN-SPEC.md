@@ -2178,6 +2178,76 @@ visible width at gameplay zoom comes from calibration (`camera.player_screen_x`,
 `camera.visible_width_units`), measured in replay by S-L3. Until they are measured this check
 reports `UNVERIFIABLE`.
 
+## 14.4 As built (M7, 2026-11-28)
+
+`design/critique.py` is pure: the snapshot, the plan section, the colour channels and the
+song in, the 14.1 result out. The agent's `critique` tool gathers them:
+- it resolves `section_id` to the plan section and its range;
+- it reads the background's channel (1000) and each hazard's (its base channel, or 1004);
+- it gets the plan's music and the timeline.
+
+`image` attaches a schematic with the new `violations` overlay: a line at each one, red
+for an error, amber for a warning, labelled with its code. `counts` gives every code's
+total; at most 8 of each are listed. `not_checked` names each code it could not check,
+and why.
+
+**The codes:**
+- **From verification:** `IMPOSSIBLE` (at the furthest x, with the objects that killed),
+  `UNVERIFIABLE` (unverifiable or inconclusive; the verdict is then `unverifiable`
+  unless there is an error).
+- **Against the band:** `FRAME_PERFECT`, `TIGHT_WINDOW`, `TOO_DENSE` and `TOO_SPARSE`
+  (`bands.py`). The difficulty comes from the args, then the plan section. Without one,
+  `FRAME_PERFECT` is still checked: it is a flaw at any difficulty.
+- **From the song, when the plan has a bpm:** `OFF_BEAT` (a press window's centre more
+  than `beat_tolerance_ms` from the nearest half beat) and `LOW_ALIGNMENT` (under 75%,
+  the `beat_alignment` metric of §8).
+- **`OCCLUDED_HAZARD`:** a hazard's hitbox is sampled 8 x 8, and an error is raised when
+  more than 30% is covered by the sprite boxes of deco drawn in front of it.
+  - Draw order is the layer, b5 to t4, then the z order. A default layer takes the role
+    table's `default_z_layer` (a spike is t1).
+  - **v1 limit:** the mod's `get_color_channel` reports colour only, not opacity, so
+    deco counts as opaque.
+- **`LOW_CONTRAST`:** the WCAG ratio of a hazard's channel to the background's, under 2.
+  - Only channels the level set are judged. One it never set shows the game's default,
+    which is not measured, and with every unset channel taken as white every spike was
+    flagged.
+  - Colour triggers are ignored and reported.
+- **`INVISIBLE_GAMEPLAY`:** a gameplay object with Hide on (save key 135), or in a group
+  whose last toggle trigger (1049) before its x switches it off.
+  - Spawned and touch toggles are not followed, and are reported.
+  - **v1 limit:** opacity 0 is not read (as above).
+- **`EMPTY_STRETCH`:** only when the plan section's deco is `built`. Gaps over 2 s
+  between inputs and deco objects.
+- **`MISSING_TRANSITION`:** the plan section's mode, speed, gravity or mini against the
+  state the level reaches the section in (verified from the level start).
+- **Not checked:** `BLIND_INPUT` (the camera's view is not calibrated) and `STYLE_DRIFT`
+  (style profiles are M8).
+
+`tests/test_critique.py` has a fixture that triggers each code and one that does not, and
+tests the two unchecked codes for their `not_checked` entries.
+
+**Follow-up:** make the mod report a colour channel's opacity, so `OCCLUDED_HAZARD` and
+`INVISIBLE_GAMEPLAY` can use it.
+
+**The eval, `fix-four-violations`.** Its fixture (`four-violations-1x`) seeds four
+errors:
+- a spike under deco drawn in front of it;
+- a frame-perfect yellow-orb pit;
+- a hidden spike;
+- a wall four blocks high.
+
+The wall's `IMPOSSIBLE` hides the frame-perfect pit, which shows only once the wall is
+fixed, so the section must be critiqued again after fixing. The eval harness's new
+`critique_errors` metric is the critique the section ends with. The hard checks are
+`playable` possible and `critique_errors` 0.
+
+**Baseline (2026-11-28, `evals/BASELINE.md`):** 3 of 3 seeds clear every error with
+deepseek-flash, in 2.38M tokens. Each seed critiqued three times, unhid the spike rather
+than deleting it, and moved the deco behind the spike.
+
+**M7 is done:** every code has a triggering and a non-triggering fixture, and the eval
+clears all errors in 3/3 seeds (the bar is 2/3).
+
 ## 14.3 Difficulty bands
 
 `kb:difficulty-scale` defines, for difficulty 1–10, the target `min_window_ms`,

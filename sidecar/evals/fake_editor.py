@@ -194,9 +194,11 @@ class FakeEditor:
     def add(self, type_id: int, x: float, y: float, **props: Any) -> int:
         """Place an object directly, as if it had been in the level all along."""
         uid = next(self._uids)
-        extra = props.pop("extra", {})
+        # Keys are save-string keys: integers, though a fixture's JSON gives them as text
+        # (mixed, they could not be sorted once the agent set one: eval M7, 2026-11-28).
+        extra = {int(k): str(v) for k, v in props.pop("extra", {}).items()}
         self.objects[uid] = FakeObject(uid, type_id, {"x": float(x), "y": float(y), **props},
-                                       dict(extra))
+                                       extra)
         self.revision += 1
         return uid
 

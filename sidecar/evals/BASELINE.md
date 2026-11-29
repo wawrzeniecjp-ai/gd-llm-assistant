@@ -132,3 +132,29 @@ Notes:
 - The sections are sparse: 26-38 objects over about 208 columns, 0.33-0.52 inputs a
   second. That is inside the normal band (0.3-2.0), and the prompt asked for room
   between patterns, but a denser case would be worth adding.
+
+# M7 baseline: critique (openai_compatible deepseek-flash)
+
+2026-11-28, run `m7-baseline`, three seeds, 2.38M tokens. The recording in `recordings/`
+is seed 1, and replays to the same result.
+
+| seed | hard | soft failed | rounds | tokens | time | tightest window |
+|---|---|---|---|---|---|---|
+| 1 | pass | - | 24 | 1.01M | 329 s | 20.8 ms |
+| 2 | pass | - | 19 | 532k | 121 s | 104.2 ms |
+| 3 | pass | - | 27 | 843k | 149 s | 45.8 ms |
+
+Hard assertions: 3 of 3 seeds (M7's bar is 2 of 3). Every seed ends with `critique`
+verdict `ok` and no errors.
+
+Notes:
+
+- Each seed critiqued three times: once to find the first three errors, again after
+  fixing them (the frame-perfect orb pit appears only once the wall is passable), and
+  once to confirm. That is the workflow the case is built to test.
+- The hidden spike was unhidden with `set_save_property` in every seed rather than
+  deleted, and the deco was moved behind the spike rather than removed (one deletion
+  per seed, the rest moves and edits), as the prompt asked.
+- The first attempt crashed in the harness, not the agent: the fixture's save-string keys
+  came from JSON as text, and the fake editor could not sort them once the agent set one.
+  Fixed (and tested) before the run above.

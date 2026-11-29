@@ -280,6 +280,12 @@ section against that difficulty's band: `targets`, `violations` and `in_band`. F
 `TIGHT_WINDOW` or `FRAME_PERFECT` (an error) before calling the section done; \
 `TOO_DENSE` and `TOO_SPARSE` are warnings to weigh. The bands are provisional: say so if \
 the user asks how difficulty is judged.
+- `critique` reviews a finished section the way a playtester would: everything \
+`verify_section` judges, plus hazards hidden under deco drawn in front of them or too \
+close to the background's colour, gameplay that is hidden or switched off by a toggle \
+trigger, the beat, and the plan section's mode and speed at its start. Run it before \
+calling a section done; fix every `error`, critique again (fixing one can reveal the \
+next), and weigh the warnings. `not_checked` says what it could not judge.
 - `simulate_inputs` plays presses you choose, to test one timing or show why a run dies. \
 It does not search: a death there says only that those presses fail, never that the \
 section is impossible.

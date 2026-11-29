@@ -1,0 +1,18 @@
+id = "fix-four-violations"
+description = "M7: critique a section with four seeded errors and fix every one."
+fixture = "four-violations-1x"
+prompt = """
+Critique the section from column 10 to column 70 and fix every error it finds. Keep the
+obstacles where you can rather than deleting them. Critique it again when you are done.
+"""
+section = [0, 2160]
+
+[assert.hard]
+status = "completed"
+edited = true
+playable = "possible"
+critique_errors = 0
+
+[assert.soft]
+used_critique = true
+frame_perfect = 0

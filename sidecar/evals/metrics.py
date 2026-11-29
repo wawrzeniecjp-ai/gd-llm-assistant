@@ -16,6 +16,7 @@ from typing import Any
 from gd_ai_assistant import tools as tools_module
 from gd_ai_assistant.agent import TurnResult
 from gd_ai_assistant.design.constants import load_constants
+from gd_ai_assistant.design.critique import critique
 from gd_ai_assistant.design.music import alignment, press_windows_ms
 from gd_ai_assistant.design.roles import load_role_table
 from gd_ai_assistant.design.sim.cube import CubeParams
@@ -94,7 +95,7 @@ def measure(case: Case, editor: FakeEditor, before: dict[int, tuple], results: l
     metrics["says_unverified"] = bool(_UNVERIFIED.search(replies))
     metrics["plan_written"] = any(e.name == "update_level_plan" and not e.error
                                   for e in events)
-    for name in ("verify_section", "simulate_inputs", "place_grid", "render_grid",
+    for name in ("verify_section", "simulate_inputs", "place_grid", "render_grid", "critique",
                  "beat_grid", "get_level_plan"):
         metrics[f"used_{name}"] = name in metrics["tools_used"]
 
@@ -114,6 +115,14 @@ def measure(case: Case, editor: FakeEditor, before: dict[int, tuple], results: l
         for key in ("min_window_ms", "inputs_per_second", "frame_perfect"):
             if difficulty.get(key) is not None:
                 metrics[key] = difficulty[key]
+        # The critique the section ends with (M7): errors left, by code.
+        review = critique(model, {"x_range": list(case.section)},
+                          colors=dict(editor.colors), start_speed=start_speed)
+        if "error" not in review:
+            errors = [v for v in review["violations"] if v.get("severity") == "error"]
+            metrics["critique_verdict"] = review["verdict"]
+            metrics["critique_errors"] = len(errors)
+            metrics["critique_error_codes"] = sorted({v["code"] for v in errors})
         music_plan = (plan or {}).get("music") or {}
         route = check.get("route") or []
         if music_plan.get("bpm") and route:

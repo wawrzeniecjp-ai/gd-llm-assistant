@@ -1,0 +1,81 @@
+{
+ "description": "1x, columns 10-70, four errors seeded for critique: a spike under deco drawn in front of it (column 14), a frame-perfect yellow-orb pit (30-35, orb over 32), a hidden spike (44), and a wall four blocks high (56).",
+ "settings": {},
+ "colors": {},
+ "objects": [
+  {
+   "id": 8,
+   "x": 435,
+   "y": 15
+  },
+  {
+   "id": 18,
+   "x": 435,
+   "y": 20,
+   "z_layer": "t3"
+  },
+  {
+   "id": 8,
+   "x": 915,
+   "y": 15
+  },
+  {
+   "id": 8,
+   "x": 945,
+   "y": 15
+  },
+  {
+   "id": 8,
+   "x": 975,
+   "y": 15
+  },
+  {
+   "id": 8,
+   "x": 1005,
+   "y": 15
+  },
+  {
+   "id": 8,
+   "x": 1035,
+   "y": 15
+  },
+  {
+   "id": 8,
+   "x": 1065,
+   "y": 15
+  },
+  {
+   "id": 36,
+   "x": 975,
+   "y": 75
+  },
+  {
+   "id": 8,
+   "x": 1335,
+   "y": 15,
+   "extra": {
+    "135": "1"
+   }
+  },
+  {
+   "id": 1,
+   "x": 1695,
+   "y": 15
+  },
+  {
+   "id": 1,
+   "x": 1695,
+   "y": 45
+  },
+  {
+   "id": 1,
+   "x": 1695,
+   "y": 75
+  },
+  {
+   "id": 1,
+   "x": 1695,
+   "y": 105
+  }
+ ]
+}

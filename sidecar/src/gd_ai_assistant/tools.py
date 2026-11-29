@@ -796,7 +796,7 @@ def _build() -> dict[str, Tool]:
 DESIGN_TOOLS = frozenset(
     {"render_grid", "place_grid", "render_schematic", "verify_section", "simulate_inputs",
      "playtest_verify", "get_level_plan", "update_level_plan", "beat_grid",
-     "search_patterns", "place_pattern", "extract_pattern"}
+     "search_patterns", "place_pattern", "extract_pattern", "critique"}
 )
 
 
@@ -1177,7 +1177,47 @@ def _design_tools() -> list[Tool]:
         ),
         *_plan_tools(),
         *_pattern_tools(),
+        _critique_tool(),
     ]
+
+
+def _critique_tool() -> Tool:
+    """`critique` (LEVEL-DESIGN-SPEC.md 14.1)."""
+    return Tool(
+        spec=ToolSpec(
+            name="critique",
+            description=(
+                "Review a section the way a playtester would: verification, the difficulty "
+                "band, the beat (when the plan has a bpm), hazards hidden under deco or "
+                "too close to the background's colour, gameplay that is hidden or "
+                "switched off, and the plan section's mode and speed at its start. Returns "
+                "`verdict` (ok, needs_fix: any error, unverifiable), `metrics`, `targets` "
+                "and `violations`, each with a code, severity (error, warn), x and the "
+                "objects involved. `not_checked` lists codes it could not check and why. "
+                "Fix every error before calling a section done, then critique again. "
+                "`image` attaches a schematic with the violations marked."
+            ),
+            parameters={
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "x_range": {**_RANGE, "description": "Level units, [start, end]."},
+                    "section_id": {"type": "string",
+                                   "description": "A plan section: its range, difficulty, "
+                                   "mode and status are used."},
+                    "difficulty": {"type": ["integer", "string"],
+                                   "description": "1-10 or a word; default: the plan "
+                                   "section's."},
+                    "image": {"type": "boolean", "default": False},
+                    "beat_tolerance_ms": {"type": "number", "default": 35},
+                },
+            },
+        ),
+        protocol_type=None,
+        mutates_objects=False,
+        is_action=False,
+        requires=("get_level_objects",),
+    )
 
 
 def _pattern_tools() -> list[Tool]:

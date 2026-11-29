@@ -32,13 +32,14 @@ from typing import Any, Protocol
 from . import capture, properties_table, save_properties, tools
 from . import catalog as catalog_module
 from .agent_prompt import system_prompt
+from .design import critique as critique_module
 from .design import grid_tools, pattern_tools
 from .design import music as music_module
 from .design import plan as plan_module
 from .design import render as render_module
 from .design.coords import Grid, GroundUnknownError
 from .design.level_model import LevelChangingError, SnapshotCache, SnapshotError
-from .design.roles import load_role_table
+from .design.roles import Role, load_role_table
 from .design.sim import inputs as inputs_module
 from .design.sim import playtest as playtest_module
 from .design.sim import verify as verify_module
@@ -776,7 +777,7 @@ class ToolLoop:
             return result, "error" in result
 
         if name in ("verify_section", "simulate_inputs", "beat_grid", "get_level_plan",
-                    "update_level_plan", "render_schematic", "place_grid"):
+                    "update_level_plan", "render_schematic", "place_grid", "critique"):
             settings = await self._level_settings()
             args = {**args, "_level_start_speed": settings.get("start_speed", "1x")}
         if name == "verify_section":
@@ -785,6 +786,10 @@ class ToolLoop:
 
         if name == "simulate_inputs":
             result = inputs_module.simulate_inputs(model, args)
+            return result, "error" in result
+
+        if name == "critique":
+            result = await self._critique(model, grid, args)
             return result, "error" in result
 
         if name in ("get_level_plan", "update_level_plan", "beat_grid"):
@@ -905,6 +910,52 @@ class ToolLoop:
         if plan.notes:
             result["notes"] = plan.notes
         return result, False
+
+    async def _critique(self, model: Any, grid: Grid, args: dict[str, Any]) -> dict[str, Any]:
+        """`critique`: the plan section, the colour channels its hazards and the background
+        use, and the song, gathered here; the checks are `critique.critique`."""
+        section = None
+        if args.get("section_id"):
+            plan = self._load_plan()
+            section = next((s for s in (plan or {}).get("sections") or []
+                            if s.get("id") == args["section_id"]), None)
+            if section is None:
+                return {"error": f"no plan section {args['section_id']!r}"}
+            if not args.get("x_range"):
+                span = plan_module.section_x_range(section, self._timeline(model, args))
+                if span is None:
+                    return {"error": "the plan section has no range yet; give `x_range`"}
+                args = {**args, "x_range": list(span)}
+        if not args.get("x_range"):
+            return {"error": "give `x_range` or a `section_id`"}
+        x0, x1 = sorted(float(v) for v in args["x_range"])
+        channels = {critique_module.BACKGROUND_CHANNEL}
+        for obj in model:
+            if obj.role is Role.HAZARD and x0 <= obj.x <= x1:
+                channels.add(obj.color_1 or critique_module.DEFAULT_OBJECT_CHANNEL)
+        colors: dict[int, tuple[int, int, int]] = {}
+        for channel in sorted(channels)[:24]:
+            response = await self._link.request("get_color_channel", {"channel": channel})
+            data = response.result if response.ok and isinstance(response.result, dict) else {}
+            if data.get("exists"):
+                colors[channel] = (int(data["red"]), int(data["green"]), int(data["blue"]))
+        music, timeline = self.music_context(model, args)
+        result = critique_module.critique(model, args, section=section, colors=colors,
+                                          music=music, timeline=timeline,
+                                          start_speed=args.get("_level_start_speed", "1x"))
+        if args.get("image") and "error" not in result:
+            try:
+                schematic = render_module.render_schematic(
+                    model, grid, {"x_range": [x0, x1], "overlays": ["grid", "violations"]},
+                    violations=critique_module.markers(result))
+            except render_module.SchematicError as exc:
+                result["image_note"] = f"no schematic: {exc}"
+            else:
+                if len(schematic.png) <= capture.MAX_FILE_BYTES:
+                    encoded = base64.b64encode(schematic.png).decode("ascii")
+                    self._pending_images.append(f"data:image/png;base64,{encoded}")
+                    result["image_note"] = "The schematic is attached to your next message."
+        return result
 
     def _beat_report(self, model: Any, args: dict[str, Any], creates: list[dict[str, Any]],
                      verification: dict[str, Any] | None) -> dict[str, Any]:

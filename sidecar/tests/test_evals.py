@@ -165,3 +165,29 @@ def test_m6_recording_replays_with_its_baseline_result(tmp_path) -> None:
     metrics = report["runs"][0]["metrics"]
     assert metrics["playable"] == "possible" and metrics["verified_after_last_edit"]
     assert metrics["tools_used"]["place_pattern"] >= 5
+
+
+async def test_a_fixtures_save_keys_mix_with_ones_the_agent_sets() -> None:
+    """A fixture's `extra` keys come from JSON as text; setting a save property afterwards
+    must not break the save string (it did, the first M7 run)."""
+    from evals.cases import load_cases
+
+    case = next(c for c in load_cases() if c.id == "fix-four-violations")
+    editor = editor_for(case)
+    hidden = next(o for o in editor.objects.values() if o.extra)
+    response = await editor.request("set_save_property", {"targets": [hidden.uid],
+                                                          "key": 135, "value": "0"})
+    assert response.ok, response.error
+    new_uid = response.result["replacements"][0]["new_id"]
+    assert "135,0" in editor.objects[new_uid].save_string()
+
+
+def test_m7_recording_replays_with_its_baseline_result(tmp_path) -> None:
+    """The M7 run (deepseek-flash, 2026-11-28, seed 1): four seeded errors found and fixed
+    over three critiques."""
+    runner.main(["--replay", str(runner.ROOT / "recordings"),
+                 "--cases", "fix-four-violations", "--out", str(tmp_path)])
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    metrics = report["runs"][0]["metrics"]
+    assert metrics["critique_errors"] == 0 and metrics["playable"] == "possible"
+    assert metrics["tools_used"]["critique"] >= 2

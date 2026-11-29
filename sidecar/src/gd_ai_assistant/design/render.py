@@ -32,12 +32,14 @@ DEFAULT_PX_PER_CELL = 12
 _HEADROOM_ROWS = 2
 _TRIGGER_STRIP = 8  # px at the top of the image for trigger ticks
 
-OVERLAYS_NOW = frozenset({"grid", "route", "windows", "beats", "sections"})
+OVERLAYS_NOW = frozenset({"grid", "route", "windows", "beats", "sections", "violations"})
 OVERLAYS_LATER = {
     "camera": "a later milestone (camera simulation)",
 }
 
 _BACKGROUND = (250, 250, 248)
+#: `critique`'s violation markers: errors and warnings.
+_VIOLATION = {"error": (214, 39, 40), "warn": (230, 145, 20), "info": (120, 120, 120)}
 _GRID_MINOR = (228, 228, 224)
 _GRID_MAJOR = (196, 196, 190)
 _GROUND = (214, 200, 176)
@@ -143,7 +145,8 @@ def _corners(obj: LevelObject, *, visual: bool = False) -> list[tuple[float, flo
 def render_schematic(model: LevelModel, grid: Grid, args: dict[str, Any],
                      route: dict[str, Any] | None = None,
                      beats: list[dict[str, Any]] | None = None,
-                     sections: list[dict[str, Any]] | None = None) -> Schematic:
+                     sections: list[dict[str, Any]] | None = None,
+                     violations: list[dict[str, Any]] | None = None) -> Schematic:
     """Draw the requested range. Raises `SchematicError` for a range it cannot draw.
 
     `beats` are `beat_grid` entries (`x`, `strength`); `sections` are `{id, name, x0,
@@ -249,6 +252,9 @@ def render_schematic(model: LevelModel, grid: Grid, args: dict[str, Any],
     if "sections" in overlays and sections:
         drawn["sections"] = _draw_sections(draw, sections, px, width, font)
 
+    if "violations" in overlays and violations:
+        drawn["violations"] = _draw_violations(draw, violations, px, height, font)
+
     if route is not None and route.get("result") == "possible":
         _draw_route(draw, route, px, ppc, overlays, height, font)
         drawn["route_presses"] = len(route.get("presses", []))
@@ -321,6 +327,21 @@ def _draw_object(draw: ImageDraw.ImageDraw, obj: LevelObject, px, ppc: int, font
 
 _BEAT = (124, 77, 255)
 _SECTION_FILLS = ((124, 77, 255), (0, 150, 136))
+
+
+def _draw_violations(draw: ImageDraw.ImageDraw, violations: list[dict[str, Any]], px,
+                     height: int, font) -> int:
+    """`critique`'s violations: a line at each one's x, red for an error and amber for a
+    warning, labelled with its code, staggered so neighbours do not overwrite."""
+    drawn = 0
+    for index, v in enumerate(sorted(violations, key=lambda v: v["x"])):
+        vx, _ = px(float(v["x"]), 0)
+        colour = _VIOLATION.get(v.get("severity", "warn"), _VIOLATION["warn"])
+        draw.line((vx, _TRIGGER_STRIP, vx, height), fill=(*colour, 200), width=2)
+        draw.text((vx + 3, _TRIGGER_STRIP + 12 + (index % 4) * 11), v["code"],
+                  fill=colour, font=font)
+        drawn += 1
+    return drawn
 
 
 def _draw_beats(draw: ImageDraw.ImageDraw, beats: list[dict[str, Any]], px,
