@@ -158,3 +158,28 @@ Notes:
 - The first attempt crashed in the harness, not the agent: the fixture's save-string keys
   came from JSON as text, and the fake editor could not sort them once the agent set one.
   Fixed (and tested) before the run above.
+
+# M8 baseline: style and decoration (openai_compatible deepseek-flash)
+
+2026-11-29, run `m8-baseline`, three seeds, 626k tokens. The recording in `recordings/` is
+seed 1, and replays to the same result.
+
+| seed | hard | soft failed | rounds | tokens | time |
+|---|---|---|---|---|---|
+| 1 | pass | - | 12 | 217k | 32 s |
+| 2 | pass | - | 17 | 307k | 39 s |
+| 3 | pass | - | 6 | 102k | 16 s |
+
+Hard assertions: 3 of 3 seeds. Each ends with the gameplay unchanged, no `STYLE_DRIFT`
+against the style it saved, and no critique errors; each created 32 objects, all deco.
+
+Notes:
+
+- Every seed extracted the style with `cols` [10, 30], previewed `decorate` with `cols`
+  [40, 70], then decorated; one critiqued afterwards.
+- A first run (same day, before `cols`) passed 1 of 3. Two seeds decorated x 1200-2100
+  for "column 40 to column 70", but column 70 spans 2100-2130, so its two blocks were
+  left uncoloured: 2 drift findings each. The tools took only level units, and a named
+  column's end is easy to get wrong. `extract_style`, `decorate` and `critique` now take
+  inclusive `cols`, as `render_grid` does, and the prompt says to use them when the user
+  names columns.

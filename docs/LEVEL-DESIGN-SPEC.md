@@ -2027,6 +2027,89 @@ Before and after every `decorate` call, inside the same tool call:
    so this is a regression guard against role-table errors. A changed result is reported as
    an error and the tool's own creations are deleted.
 
+## 11.7 As built (M8, 2026-11-29)
+
+`design/style.py` (extraction) and `design/decorate.py` (the decorators) are pure. The
+agent's `extract_style` and `decorate` tools gather the colour channels, the plan's styles
+and the snapshot.
+
+**Extraction.**
+- The solid cells come from each solid's hitbox, cell by cell.
+- An `edge_*` face is exposed when the neighbouring cell is not solid. The bottom of row
+  0 is never exposed: it sits on the ground.
+- `on_hazard` is within one cell of a hazard's centre.
+- Each rule also records, beyond the locked fields:
+  - `rotation`, the most common angle, with `rotation_jitter` the largest difference
+    from it;
+  - `offset`, the median offset from the site's anchor (a face's middle, a corner, a
+    cell's centre or a hazard's centre), which `decorate` reproduces, so an outline sits
+    where the source's did;
+  - `count`.
+- `free` objects become `background_fill`, with a density per 100 free cells.
+- The palette lists the channels the solids and deco use, with their colours when the
+  level set them, and the background and ground.
+- Glow is the curated light squares (211, 251, 259 and 266) found in the region. The
+  role table has no frame named glow.
+
+**The decorators.**
+- Each site of a rule's relation gets an object with probability `density x
+  density_scale`. The id is drawn by share, from a `random.Random(seed)`; the default
+  seed comes from the region.
+- Only ids whose role is deco are ever placed, so a profile naming a block or a spike
+  places nothing of it.
+- A spot already holding the same id is skipped, so decorating twice does not stack.
+- `background` and `glow` fall back to the curated table: the clouds (48, 49, 129, 130)
+  and the light squares, when the profile has none. By default `glow` runs only when
+  the style used glow, so "decorate like this" adds nothing the source lacked.
+
+**The tool's invariant check (11.6)**, inside the call:
+1. it takes the gameplay signature `(type, x, y, rotation, scale, flip)` of every
+   non-deco, non-trigger object of the region, and verifies the section;
+2. it writes;
+3. it re-reads the level and checks the signature is unchanged, every created object is
+   deco, and a section that verified has the same route ticks.
+
+A breach deletes this call's creations and errors. The object cap is checked before
+anything is written. `preview` attaches a schematic of the region with the planned deco.
+
+**`STYLE_DRIFT` (14.2) is now checked**, against the style the plan section names. It is
+info: a solid whose block id, or colour channel, the style's palette does not use. An
+unset base channel counts as the default object channel (1004). Otherwise a block left
+uncoloured never drifted, and the decorate eval passed without recolouring.
+
+**The property test** (`tests/test_decorate.py`) runs 1000 randomised decorate runs.
+- **Inputs:** a random level of blocks, spikes and deco, and a random profile that also
+  names non-deco ids, to exercise the filter. A random region, decorator set, density and
+  seed.
+- **Each run checks:** the gameplay signature is unchanged; every creation is deco and
+  inside the region; recolours touch only solids' colour channels.
+- **Every 50th run** also re-verifies: same result, same route ticks.
+- It takes about 5 seconds. A separate test feeds `decorate` a decorator that slips in a
+  spike: the call catches it, deletes its creations and errors.
+
+**The eval, `decorate-like-first`.** The fixture `styled-two-parts-1x` has columns 10-30
+dressed (an outline on every top, some inner squares, clouds, channels 3 and 4) and
+columns 40-70 bare. The hard checks, with new harness metrics:
+- `gameplay_unchanged`: every fixture gameplay object still there and unmoved, and no
+  new one;
+- `style_drift` 0 against the style the run saved;
+- `critique_errors` 0.
+
+A scripted run (extract, then decorate) passes them. The bare part alone has 41 drift
+findings, so recolouring is required.
+
+**`cols`.** `extract_style`, `decorate` and `critique` take inclusive grid columns as well
+as `x_range`, as `render_grid` does. The first live run passed 1 of 3: two seeds read
+"column 40 to column 70" as x 1200-2100, but column 70 spans 2100-2130, so its two blocks
+were left uncoloured.
+
+**Baseline (2026-11-29, `evals/BASELINE.md`):** with `cols`, 3 of 3 seeds pass every
+assertion with deepseek-flash, in 626k tokens. Each extracted, previewed and decorated
+with `cols`, and created 32 deco objects with the gameplay untouched.
+
+**M8 is done:** the invariant holds across 1000 randomised decorate runs, and the eval's
+output is free of `STYLE_DRIFT` with no new errors, in 3/3 seeds.
+
 ---
 
 # 12. Effects (trigger macros)

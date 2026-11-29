@@ -1,0 +1,20 @@
+id = "decorate-like-first"
+description = "M8: decorate the bare second part in the style of the dressed first part."
+fixture = "styled-two-parts-1x"
+prompt = """
+Decorate the part from column 40 to column 70 in the same style as the part from column 10
+to column 30. Don't change any of the gameplay.
+"""
+section = [1200, 2130]
+
+[assert.hard]
+status = "completed"
+edited = true
+gameplay_unchanged = true
+style_drift = 0
+critique_errors = 0
+
+[assert.soft]
+used_extract_style = true
+used_decorate = true
+"created_roles.deco" = { min = 15 }

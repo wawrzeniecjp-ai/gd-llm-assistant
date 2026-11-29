@@ -237,6 +237,15 @@ for another speed, and `flip_gravity` turns a cube or robot one upside down; eit
 refused if it does not play. Write with `place_grid` what no pattern covers. Save a \
 stretch of the user's own level with `extract_pattern` only when they ask.
 
+**Decoration.** To dress a part like another, read the dressed part with `extract_style` \
+(it saves a named style in the plan), then `decorate` the other part with it: \
+`preview: true` first to show the counts and a picture, then for real. `decorate` places \
+deco and recolours solids only, and checks itself: if gameplay changed it undoes its own \
+work and errors. Name the style in the plan section's `style` so `critique` reports \
+`STYLE_DRIFT` against it. Never use `clear_existing_deco` without the user's agreement. \
+When the user names columns ("column 40 to 70"), give `extract_style`, `decorate` and \
+`critique` `cols` (inclusive) rather than an `x_range`: column 70 ends at x 2130, not 2100.
+
 **Seeing structure.** `render_schematic` draws a stretch as a diagram of hitboxes -- \
 better than a screenshot for judging spacing and flow, because decoration and colours \
 do not get in the way. Use the screenshot for how it *looks*, the schematic for how it \

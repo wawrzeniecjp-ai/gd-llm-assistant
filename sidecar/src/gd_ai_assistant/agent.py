@@ -25,7 +25,7 @@ import json
 import logging
 import random
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -33,10 +33,12 @@ from . import capture, properties_table, save_properties, tools
 from . import catalog as catalog_module
 from .agent_prompt import system_prompt
 from .design import critique as critique_module
+from .design import decorate as decorate_module
 from .design import grid_tools, pattern_tools
 from .design import music as music_module
 from .design import plan as plan_module
 from .design import render as render_module
+from .design import style as style_module
 from .design.coords import Grid, GroundUnknownError
 from .design.level_model import LevelChangingError, SnapshotCache, SnapshotError
 from .design.roles import Role, load_role_table
@@ -777,7 +779,8 @@ class ToolLoop:
             return result, "error" in result
 
         if name in ("verify_section", "simulate_inputs", "beat_grid", "get_level_plan",
-                    "update_level_plan", "render_schematic", "place_grid", "critique"):
+                    "update_level_plan", "render_schematic", "place_grid", "critique",
+                    "decorate"):
             settings = await self._level_settings()
             args = {**args, "_level_start_speed": settings.get("start_speed", "1x")}
         if name == "verify_section":
@@ -788,8 +791,23 @@ class ToolLoop:
             result = inputs_module.simulate_inputs(model, args)
             return result, "error" in result
 
+        if name in ("critique", "extract_style", "decorate") and args.get("cols") \
+                and not args.get("x_range"):
+            # Inclusive columns: column c spans [30c, 30c + 30), so "to column 70" ends
+            # at 2130, not 2100 (two runs of the M8 eval missed column 70 that way).
+            c0, c1 = sorted(int(v) for v in args["cols"])
+            args = {**args, "x_range": [c0 * 30.0, (c1 + 1) * 30.0]}
+
         if name == "critique":
             result = await self._critique(model, grid, args)
+            return result, "error" in result
+
+        if name == "extract_style":
+            result = await self._extract_style(model, grid, args)
+            return result, "error" in result
+
+        if name == "decorate":
+            result = await self._decorate(model, grid, args)
             return result, "error" in result
 
         if name in ("get_level_plan", "update_level_plan", "beat_grid"):
@@ -911,6 +929,190 @@ class ToolLoop:
             result["notes"] = plan.notes
         return result, False
 
+    async def _channel_colors(self, channels: Iterable[int]) -> dict[int, tuple[int, int, int]]:
+        """The colours of channels the level has set (a channel it never set is left out:
+        its colour is the game's default, which is not known here)."""
+        colors: dict[int, tuple[int, int, int]] = {}
+        for channel in sorted(set(channels))[:32]:
+            response = await self._link.request("get_color_channel", {"channel": channel})
+            data = response.result if response.ok and isinstance(response.result, dict) else {}
+            if data.get("exists"):
+                colors[channel] = (int(data["red"]), int(data["green"]), int(data["blue"]))
+        return colors
+
+    async def _extract_style(self, model: Any, grid: Grid, args: dict[str, Any]
+                             ) -> dict[str, Any]:
+        """`extract_style` (LEVEL-DESIGN-SPEC.md 11.2): the profile, saved into the plan's
+        `styles` under `name`."""
+        if self._plans is None or not self._level_key:
+            return {"error": "no level plan here, so a style cannot be saved"}
+        name = str(args.get("name") or "").strip()
+        if not name:
+            return {"error": "give the style a `name`"}
+        x_range = args.get("x_range")
+        if not x_range or len(x_range) != 2:
+            return {"error": "give `x_range` as [start, end] in level units"}
+        x0, x1 = sorted(float(v) for v in x_range)
+        channels = {style_module.BACKGROUND_CHANNEL, style_module.GROUND_CHANNEL}
+        for obj in model:
+            if x0 <= obj.x <= x1 and obj.role in (Role.SOLID, Role.DECO):
+                channels.update(c for c in (obj.color_1, obj.color_2) if c)
+        colors = await self._channel_colors(channels)
+        extracted = style_module.extract_style(model, grid, args, colors=colors)
+        if "error" in extracted:
+            return extracted
+        plan = self._load_plan() or plan_module.new_plan(self._level_key,
+                                                         self._level_name or "")
+        try:
+            updated = plan_module.apply_ops(plan, [{"op": "set_style", "name": name,
+                                                    "profile": extracted["profile"]}])
+            self._plans.save(updated)
+        except (plan_module.PlanError, OSError) as exc:
+            return {"error": f"could not save the style: {exc}"}
+        return {"saved": name, "summary": extracted["summary"],
+                "note": "Saved in the level plan's styles. Use it with decorate, and name "
+                        "it in a plan section's `style` to have critique check against it."}
+
+    async def _decorate(self, model: Any, grid: Grid, args: dict[str, Any]) -> dict[str, Any]:
+        """`decorate` (LEVEL-DESIGN-SPEC.md 11.4), with the gameplay invariant (11.6) checked
+        inside the call: a breach deletes what this call created and is an error."""
+        plan = self._load_plan()
+        styles = (plan or {}).get("styles") or {}
+        name = str(args.get("style") or "")
+        profile = styles.get(name)
+        if profile is None:
+            return {"error": f"no style {name!r} in the level plan; extract one with "
+                    "extract_style", "styles": sorted(styles)}
+        x_range = args.get("x_range")
+        if not x_range or len(x_range) != 2:
+            return {"error": "give `x_range` as [start, end] in level units"}
+        x0, x1 = sorted(float(v) for v in x_range)
+        decorators = args.get("decorators")
+        if not decorators:
+            # Glow only when the style has it: "decorate like this" adds nothing new.
+            decorators = [d for d in decorate_module.DECORATORS
+                          if d != "glow" or (profile.get("glow") or {}).get("enabled")]
+        planned = decorate_module.decorate(
+            model, grid, self._snapshot.roles, (x0, x1), profile, decorators=decorators,
+            density_scale=float(args.get("density_scale", 1.0)), seed=args.get("seed"))
+        if "error" in planned:
+            return planned
+        creates, recolors = planned["creates"], planned["recolors"]
+        clear = ([o.uid for o in model if x0 <= o.x <= x1 and o.role is Role.DECO]
+                 if args.get("clear_existing_deco") else [])
+        total = len(creates) + len(recolors) + len(clear)
+        summary: dict[str, Any] = {"counts": planned["counts"], "would_create": len(creates),
+                                   "would_recolor": len(recolors), "would_delete": len(clear)}
+        if planned.get("notes"):
+            summary["notes"] = planned["notes"]
+        if args.get("preview"):
+            self._attach_decorate_preview(model, grid, (x0, x1), creates, summary)
+            return {"preview": True, **summary}
+        if self._objects_used + total > self._max_objects:
+            return {"error": f"refused: this would take the turn to "
+                    f"{self._objects_used + total} objects, over the {self._max_objects} "
+                    "limit; lower density_scale or split the region", **summary}
+        if not total:
+            return {"created": 0, "recolored": 0, "deleted": 0, **summary}
+
+        before = decorate_module.gameplay_signature(model, (x0, x1))
+        start_speed = args.get("_level_start_speed", "1x")
+        verified_before = verify_module.verify_section(
+            model, {"x_range": [x0, x1], "_level_start_speed": start_speed})
+        if self._txn_id is None:
+            opened, is_error = await self._begin_transaction()
+            if is_error:
+                return opened
+        if clear:
+            response = await self._link.request("delete_objects", {"targets": clear})
+            if not response.ok:
+                return self._request_failed("delete_objects", response)
+            self._objects_used += len(clear)
+            self._actions.append(_describe("delete_objects", {"targets": clear},
+                                           response.result or {}))
+        created: list[int] = []
+        if creates:
+            payload = {"objects": creates}
+            response = await self._link.request("create_objects", payload)
+            if not response.ok:
+                return self._request_failed("create_objects", response)
+            created = [int(u) for u in (response.result or {}).get("created") or []]
+            self._objects_used += len(creates)
+            self._actions.append(_describe("create_objects", payload, response.result or {}))
+        groups: dict[tuple, list[int]] = {}
+        for change in recolors:
+            groups.setdefault(tuple(sorted(change["set"].items())), []).append(change["uid"])
+        for key, uids in groups.items():
+            payload = {"targets": uids, "set": dict(key)}
+            response = await self._link.request("modify_objects", payload)
+            if not response.ok:
+                return self._request_failed("modify_objects", response)
+            self._objects_used += len(uids)
+            self._actions.append(_describe("modify_objects", payload, response.result or {}))
+        self._snapshot.invalidate()
+        after_model = await self._snapshot.get()
+        problems = self._invariant_problems(after_model, (x0, x1), before, created,
+                                            verified_before, start_speed)
+        if problems:
+            if created:
+                await self._link.request("delete_objects", {"targets": created})
+                self._snapshot.invalidate()
+            return {"error": "the gameplay invariant failed; this call's new objects were "
+                    "deleted", "problems": problems, **summary}
+        return {"created": len(created), "recolored": len(recolors), "deleted": len(clear),
+                "invariant": "held", **summary}
+
+    def _invariant_problems(self, after: Any, x_range: tuple[float, float],
+                            before: dict[int, tuple], created: list[int],
+                            verified_before: dict[str, Any], start_speed: str) -> list[str]:
+        """11.6 (2)-(4): the gameplay set unchanged apart from colours, every new object
+        deco, and a section that verified still verifying the same way."""
+        problems = []
+        after_set = decorate_module.gameplay_signature(after, x_range)
+        new = set(created)
+        changed = {uid for uid in before if after_set.get(uid) != before[uid]}
+        added = {uid for uid in after_set if uid not in before and uid not in new}
+        if changed or added:
+            problems.append(f"gameplay objects changed: {sorted(changed | added)[:10]}")
+        roles_by_uid = {o.uid: o.role for o in after}
+        for uid in created:
+            role = roles_by_uid.get(uid)
+            if role is not None and role is not Role.DECO:
+                problems.append(f"object {uid} was created as {role.value}, not deco")
+        if verified_before.get("result") == "possible":
+            again = verify_module.verify_section(
+                after, {"x_range": list(x_range), "_level_start_speed": start_speed})
+            same = (again.get("result") == "possible"
+                    and [r["tick"] for r in again.get("route", [])]
+                    == [r["tick"] for r in verified_before.get("route", [])])
+            if not same:
+                problems.append(f"the section verified as {verified_before['result']} "
+                                f"before and {again.get('result')} after")
+        return problems
+
+    def _attach_decorate_preview(self, model: Any, grid: Grid, x_range: tuple[float, float],
+                                 creates: list[dict[str, Any]], summary: dict[str, Any]
+                                 ) -> None:
+        """`decorate`'s preview schematic: the region as it would look."""
+        from .design.level_model import LevelModel, LevelObject
+
+        planned = [LevelObject.from_record({"object_id": -(i + 1), "id": c["id"],
+                                            "properties": {"x": c["x"], "y": c["y"],
+                                                           **(c.get("properties") or {})}},
+                                           self._snapshot.roles)
+                   for i, c in enumerate(creates)]
+        preview = LevelModel([*model, *planned], revision=model.revision)
+        try:
+            schematic = render_module.render_schematic(
+                preview, grid, {"x_range": list(x_range), "layers": ["gameplay", "deco"]})
+        except render_module.SchematicError as exc:
+            summary["image_note"] = f"no schematic: {exc}"
+            return
+        if len(schematic.png) <= capture.MAX_FILE_BYTES:
+            encoded = base64.b64encode(schematic.png).decode("ascii")
+            self._pending_images.append(f"data:image/png;base64,{encoded}")
+            summary["image_note"] = "The preview schematic is attached to your next message."
+
     async def _critique(self, model: Any, grid: Grid, args: dict[str, Any]) -> dict[str, Any]:
         """`critique`: the plan section, the colour channels its hazards and the background
         use, and the song, gathered here; the checks are `critique.critique`."""
@@ -933,15 +1135,12 @@ class ToolLoop:
         for obj in model:
             if obj.role is Role.HAZARD and x0 <= obj.x <= x1:
                 channels.add(obj.color_1 or critique_module.DEFAULT_OBJECT_CHANNEL)
-        colors: dict[int, tuple[int, int, int]] = {}
-        for channel in sorted(channels)[:24]:
-            response = await self._link.request("get_color_channel", {"channel": channel})
-            data = response.result if response.ok and isinstance(response.result, dict) else {}
-            if data.get("exists"):
-                colors[channel] = (int(data["red"]), int(data["green"]), int(data["blue"]))
+        colors = await self._channel_colors(channels)
+        styles = (self._load_plan() or {}).get("styles") or {}
+        profile = styles.get(str((section or {}).get("style") or ""))
         music, timeline = self.music_context(model, args)
         result = critique_module.critique(model, args, section=section, colors=colors,
-                                          music=music, timeline=timeline,
+                                          music=music, timeline=timeline, style=profile,
                                           start_speed=args.get("_level_start_speed", "1x"))
         if args.get("image") and "error" not in result:
             try:

@@ -187,7 +187,7 @@ def test_missing_transition() -> None:
 def test_blind_input_and_style_drift_say_why_they_are_not_checked() -> None:
     result = run(SINGLE)
     assert "camera" in result["not_checked"]["BLIND_INPUT"]
-    assert "M8" in result["not_checked"]["STYLE_DRIFT"]
+    assert "extract_style" in result["not_checked"]["STYLE_DRIFT"]
     assert result["metrics"]["blind_inputs"] is None
 
 
@@ -242,3 +242,25 @@ async def test_the_critique_tool_reads_colours_and_attaches_its_schematic() -> N
     assert "attached" in provider.result["image_note"]
     requested = [p.get("channel") for t, p in editor.requests if t == "get_color_channel"]
     assert sorted(requested) == [1000, 1004]
+
+
+def test_style_drift() -> None:
+    """A solid the section's style does not use (its block id or a colour channel) is
+    STYLE_DRIFT, as info; one it uses is not."""
+    style = {"solids": {"block_ids": [{"id": 1, "share": 1.0}]},
+             "palette": {"channels": [{"id": 3, "usage": "block_base"}]}}
+    fits = level(obj(1, 1, 345, 15, color_channel_1=3))
+    drifts = level(obj(1, 2, 345, 15, color_channel_1=7))
+    found = [v for v in run(drifts, style=style)["violations"] if v["code"] == "STYLE_DRIFT"]
+    assert found and found[0]["severity"] == "info"
+    assert "block 2" in found[0]["detail"] and "channel 7" in found[0]["detail"]
+    assert "STYLE_DRIFT" not in codes(run(fits, style=style))
+    assert run(drifts, style=style)["verdict"] != "needs_fix"   # info is not an error
+
+
+def test_a_block_left_on_the_default_channel_drifts_from_a_coloured_style() -> None:
+    style = {"solids": {"block_ids": [{"id": 1, "share": 1.0}]},
+             "palette": {"channels": [{"id": 3, "usage": "block_base"}]}}
+    bare = level(obj(1, 1, 345, 15))
+    found = [v for v in run(bare, style=style)["violations"] if v["code"] == "STYLE_DRIFT"]
+    assert found and "channel 1004" in found[0]["detail"]

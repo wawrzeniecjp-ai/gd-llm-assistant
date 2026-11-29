@@ -9,8 +9,8 @@ and the song. Every code of 14.2 is either checked or listed in `not_checked` wi
 - from the objects: `OCCLUDED_HAZARD`, `LOW_CONTRAST`, `INVISIBLE_GAMEPLAY`,
   `EMPTY_STRETCH` (when the section's deco is built);
 - from the plan: `MISSING_TRANSITION`;
-- not yet: `BLIND_INPUT` (the camera is not calibrated) and `STYLE_DRIFT` (style
-  profiles are M8).
+- from the style the plan section names: `STYLE_DRIFT` (info);
+- not yet: `BLIND_INPUT` (the camera is not calibrated).
 
 Limits of v1, also reported: colour triggers are ignored (static colours only, as 14.2
 allows); a colour channel's opacity is not read (the mod reports colour only), so deco is
@@ -309,8 +309,33 @@ def _empty(x0: float, x1: float, route: list[dict[str, Any]], deco: list[LevelOb
     return len(out), out
 
 
+def _style_drift(solids: list[LevelObject], style: Mapping[str, Any]
+                 ) -> list[dict[str, Any]]:
+    """STYLE_DRIFT (info): solids whose block id, or colour channels, the section's style
+    profile does not use (11.1)."""
+    profile = style.get("solids") or {}
+    ids = {int(b["id"]) for b in profile.get("block_ids") or []}
+    channels = {int(c["id"]) for c in (style.get("palette") or {}).get("channels") or []}
+    out = []
+    for o in solids:
+        reasons = []
+        if ids and o.type_id not in ids:
+            reasons.append(f"block {o.type_id} is not one of the style's {sorted(ids)[:6]}")
+        # An unset base channel is the default object channel: a block left on it is not
+        # in a palette that colours blocks (the decorate eval passed without recolouring).
+        for name, channel in (("base", o.color_1 or DEFAULT_OBJECT_CHANNEL),
+                              ("detail", o.color_2)):
+            if channel and channels and channel not in channels:
+                reasons.append(f"{name} colour channel {channel} is not in its palette")
+        if reasons:
+            out.append(_v("STYLE_DRIFT", "info", f"object {o.uid}: " + "; ".join(reasons),
+                          x=o.x, uids=[o.uid]))
+    return out
+
+
 def critique(model: LevelModel, args: Mapping[str, Any], *,
              section: Mapping[str, Any] | None = None,
+             style: Mapping[str, Any] | None = None,
              colors: Mapping[int, tuple[int, int, int]] | None = None,
              music: Mapping[str, Any] | None = None, timeline: Any = None,
              start_speed: str = "1x",
@@ -377,8 +402,14 @@ def critique(model: LevelModel, args: Mapping[str, Any], *,
     not_checked = {
         "BLIND_INPUT": "the camera's view is not calibrated yet (camera.player_screen_x, "
                        "camera.visible_width_units)",
-        "STYLE_DRIFT": "no style profile for the section (style profiles are M8)",
     }
+    if style:
+        found = _style_drift([o for o in inside if o.role is Role.SOLID], style)
+        metrics["style_drift"] = len(found)
+        violations += found
+    else:
+        not_checked["STYLE_DRIFT"] = ("no style to compare with: name one in the plan "
+                                      "section's `style` (extract it with extract_style)")
     if status.get("deco") != "built":
         not_checked["EMPTY_STRETCH"] = "only checked when the plan section's deco is built"
     if not (music and music.get("bpm")):

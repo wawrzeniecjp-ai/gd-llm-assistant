@@ -191,3 +191,14 @@ def test_m7_recording_replays_with_its_baseline_result(tmp_path) -> None:
     metrics = report["runs"][0]["metrics"]
     assert metrics["critique_errors"] == 0 and metrics["playable"] == "possible"
     assert metrics["tools_used"]["critique"] >= 2
+
+
+def test_m8_recording_replays_with_its_baseline_result(tmp_path) -> None:
+    """The M8 run (deepseek-flash, 2026-11-29, seed 1): a bare part decorated in the
+    style of a dressed one, gameplay untouched."""
+    runner.main(["--replay", str(runner.ROOT / "recordings"),
+                 "--cases", "decorate-like-first", "--out", str(tmp_path)])
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    metrics = report["runs"][0]["metrics"]
+    assert metrics["gameplay_unchanged"] and metrics["style_drift"] == 0
+    assert metrics["critique_errors"] == 0

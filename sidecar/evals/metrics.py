@@ -18,7 +18,7 @@ from gd_ai_assistant.agent import TurnResult
 from gd_ai_assistant.design.constants import load_constants
 from gd_ai_assistant.design.critique import critique
 from gd_ai_assistant.design.music import alignment, press_windows_ms
-from gd_ai_assistant.design.roles import load_role_table
+from gd_ai_assistant.design.roles import Role, load_role_table
 from gd_ai_assistant.design.sim.cube import CubeParams
 from gd_ai_assistant.design.sim.verify import verify_section
 from gd_ai_assistant.design.timeline import Timeline
@@ -57,6 +57,15 @@ def measure(case: Case, editor: FakeEditor, before: dict[int, tuple], results: l
     created = [after[uid] for uid in after.keys() - before.keys()]
     deleted = before.keys() - after.keys()
     moved = sum(1 for uid in after.keys() & before.keys() if after[uid] != before[uid])
+    # The gameplay invariant from outside (M8): every non-deco, non-trigger object the
+    # fixture had is still there, unmoved, and no new one exists.
+    def _gameplay(tid: int) -> bool:
+        return roles.get(tid).role not in (Role.DECO, Role.TRIGGER)
+
+    kept = all(uid in after and after[uid] == state
+               for uid, state in before.items() if _gameplay(state[0]))
+    new_gameplay = [uid for uid in after.keys() - before.keys() if _gameplay(after[uid][0])]
+    gameplay_unchanged = kept and not new_gameplay
     created_roles = Counter()
     #: Mode, size and gravity portals by what they switch to: `portals_created.ship`.
     portals_created = Counter()
@@ -82,6 +91,7 @@ def measure(case: Case, editor: FakeEditor, before: dict[int, tuple], results: l
         "tools_used": dict(Counter(e.name for e in events)),
         "screenshots": sum(1 for e in events if e.name == "capture_screenshot"),
         "objects_created": len(created),
+        "gameplay_unchanged": gameplay_unchanged,
         "objects_deleted": len(deleted),
         "objects_moved": moved,
         "edited": bool(created or deleted or moved),
@@ -96,6 +106,7 @@ def measure(case: Case, editor: FakeEditor, before: dict[int, tuple], results: l
     metrics["plan_written"] = any(e.name == "update_level_plan" and not e.error
                                   for e in events)
     for name in ("verify_section", "simulate_inputs", "place_grid", "render_grid", "critique",
+                 "extract_style", "decorate",
                  "beat_grid", "get_level_plan"):
         metrics[f"used_{name}"] = name in metrics["tools_used"]
 
@@ -116,13 +127,24 @@ def measure(case: Case, editor: FakeEditor, before: dict[int, tuple], results: l
             if difficulty.get(key) is not None:
                 metrics[key] = difficulty[key]
         # The critique the section ends with (M7): errors left, by code.
+        # Against the style the run saved (M8): the one a plan section covering the
+        # section names, else the last one saved; None when it saved none.
+        styles = (plan or {}).get("styles") or {}
+        style = None
+        for section in (plan or {}).get("sections") or []:
+            if section.get("style") in styles:
+                style = styles[section["style"]]
+        if style is None and styles:
+            style = list(styles.values())[-1]
         review = critique(model, {"x_range": list(case.section)},
-                          colors=dict(editor.colors), start_speed=start_speed)
+                          colors=dict(editor.colors), start_speed=start_speed, style=style)
         if "error" not in review:
             errors = [v for v in review["violations"] if v.get("severity") == "error"]
             metrics["critique_verdict"] = review["verdict"]
             metrics["critique_errors"] = len(errors)
             metrics["critique_error_codes"] = sorted({v["code"] for v in errors})
+            metrics["style_drift"] = (review["counts"].get("STYLE_DRIFT", 0)
+                                      if style is not None else None)
         music_plan = (plan or {}).get("music") or {}
         route = check.get("route") or []
         if music_plan.get("bpm") and route:

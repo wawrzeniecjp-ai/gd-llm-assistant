@@ -62,6 +62,13 @@ Z_LAYER_NAMES: tuple[str, ...] = (
     "t4",
 )
 
+#: Inclusive grid columns, for tools that also take `x_range`: column c spans
+#: [30c, 30c + 30), so the user's "to column 70" ends at x 2130.
+_COLS = {
+    "type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2,
+    "description": "Inclusive [first, last] grid columns, instead of x_range; use it when "
+                   "the user names columns.",
+}
 _RANGE = {
     "type": "array",
     "items": {"type": "number"},
@@ -796,7 +803,8 @@ def _build() -> dict[str, Tool]:
 DESIGN_TOOLS = frozenset(
     {"render_grid", "place_grid", "render_schematic", "verify_section", "simulate_inputs",
      "playtest_verify", "get_level_plan", "update_level_plan", "beat_grid",
-     "search_patterns", "place_pattern", "extract_pattern", "critique"}
+     "search_patterns", "place_pattern", "extract_pattern", "critique", "extract_style",
+     "decorate"}
 )
 
 
@@ -1178,6 +1186,86 @@ def _design_tools() -> list[Tool]:
         *_plan_tools(),
         *_pattern_tools(),
         _critique_tool(),
+        *_style_tools(),
+    ]
+
+
+def _style_tools() -> list[Tool]:
+    """Style profiles and decoration (LEVEL-DESIGN-SPEC.md 11)."""
+    decorators = ["recolor_solids", "edges", "fill", "hazard_accent", "near", "background",
+                  "glow"]
+    return [
+        Tool(
+            spec=ToolSpec(
+                name="extract_style",
+                description=(
+                    "Read how a decorated part of the level is dressed and save it as a "
+                    "named style in the level plan: the block ids and colour channels its "
+                    "solids use, and for its deco, what sits where (on block tops, inside "
+                    "blocks, at corners, around hazards, near blocks, in the background), "
+                    "how often, on which layer and in which colour. Use it when the user "
+                    "points at a part to copy, then decorate other parts with it. Changes "
+                    "nothing in the level."
+                ),
+                parameters={
+                    "type": "object",
+                    "required": ["name"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "x_range": {**_RANGE, "description": "Level units, [start, end]."},
+                        "cols": _COLS,
+                        "y_range": {**_RANGE, "description": "Level units; default all."},
+                        "name": {"type": "string", "maxLength": 40},
+                    },
+                },
+            ),
+            protocol_type=None,
+            mutates_objects=False,
+            is_action=False,
+            requires=("get_level_objects",),
+        ),
+        Tool(
+            spec=ToolSpec(
+                name="decorate",
+                description=(
+                    "Decorate a region in a saved style (extract_style). Places deco only, "
+                    "and recolours solids' colour channels to the style's (recolor_solids, "
+                    "the one decorator that touches gameplay objects, and only their "
+                    "colours). The call checks itself: gameplay objects must be unchanged "
+                    "apart from colours and every new object deco, and a section that "
+                    "verified must still verify the same way; if not, it deletes what it "
+                    "made and errors. `seed` makes it repeatable (a new seed is a re-roll); "
+                    "`density_scale` thins or thickens it. `preview` reports counts and "
+                    "attaches a schematic without changing anything. "
+                    "`clear_existing_deco` first deletes the region's deco: only with the "
+                    "user's agreement. Over the per-turn object limit it errors before "
+                    "creating anything: lower density_scale or split the region."
+                ),
+                parameters={
+                    "type": "object",
+                    "required": ["style"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "x_range": {**_RANGE, "description": "Level units, [start, end]."},
+                        "cols": _COLS,
+                        "style": {"type": "string"},
+                        "decorators": {"type": "array",
+                                       "items": {"type": "string", "enum": decorators},
+                                       "description": "Default: all (glow only if the "
+                                       "style has it)."},
+                        "density_scale": {"type": "number", "minimum": 0, "maximum": 4,
+                                          "default": 1.0},
+                        "seed": {"type": "integer"},
+                        "preview": {"type": "boolean", "default": False},
+                        "clear_existing_deco": {"type": "boolean", "default": False},
+                    },
+                },
+            ),
+            protocol_type=None,
+            mutates_objects=True,
+            is_action=True,
+            requires=("get_level_objects", "create_objects"),
+        ),
     ]
 
 
@@ -1202,6 +1290,7 @@ def _critique_tool() -> Tool:
                 "additionalProperties": False,
                 "properties": {
                     "x_range": {**_RANGE, "description": "Level units, [start, end]."},
+                    "cols": _COLS,
                     "section_id": {"type": "string",
                                    "description": "A plan section: its range, difficulty, "
                                    "mode and status are used."},
