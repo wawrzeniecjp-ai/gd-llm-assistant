@@ -284,6 +284,52 @@ def _build() -> dict[str, Tool]:
         ),
         Tool(
             spec=ToolSpec(
+                name="search_knowledge",
+                description=(
+                    "Search the knowledge base: tool guides (ids `guide-*`: GridText in "
+                    "detail, verification, patterns, decoration, effects, colours, "
+                    "save-string properties, level settings, camera) and level-design "
+                    "notes (difficulty, game modes, readability, sync, structure, "
+                    "transitions, decoration, colour, triggers). Returns the best-matching "
+                    "passages with their entry id and sources."
+                ),
+                parameters={
+                    "type": "object",
+                    "required": ["query"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "query": {"type": "string",
+                                  "description": "What you want to know, in a few words."},
+                        "tags": {"type": "array", "items": {"type": "string"},
+                                 "description": "Only entries with one of these tags, e.g. "
+                                                "['guide'] or ['difficulty']."},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 10,
+                                  "default": 5},
+                    },
+                },
+            ),
+            protocol_type=None,
+            mutates_objects=False,
+            is_action=False,
+        ),
+        Tool(
+            spec=ToolSpec(
+                name="read_knowledge",
+                description="Read one knowledge-base entry in full, by id (e.g. "
+                            "`guide-verification`, `difficulty-scale`).",
+                parameters={
+                    "type": "object",
+                    "required": ["id"],
+                    "additionalProperties": False,
+                    "properties": {"id": {"type": "string"}},
+                },
+            ),
+            protocol_type=None,
+            mutates_objects=False,
+            is_action=False,
+        ),
+        Tool(
+            spec=ToolSpec(
                 name="capture_screenshot",
                 description=(
                     "Look at the level. Renders the editor view and shows it to you as an "
@@ -1529,6 +1575,8 @@ def _plan_tools() -> list[Tool]:
                     "source, tempo_changes}, set_style {name, profile}. Section fields: "
                     f"{section_fields}. Setting status.gameplay to verified records what "
                     "the section looks like now, so a later change marks it stale. "
+                    "A section's difficulty is stars, 1-10; target_difficulty is a word "
+                    "(easy, normal, hard, harder, insane, demon). "
                     "Record the user's decisions as you go; never guess a bpm."
                 ),
                 parameters={

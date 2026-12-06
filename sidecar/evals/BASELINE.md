@@ -183,3 +183,44 @@ Notes:
   column's end is easy to get wrong. `extract_style`, `decorate` and `critique` now take
   inclusive `cols`, as `render_grid` does, and the prompt says to use them when the user
   names columns.
+
+# M10: the core prompt and knowledge base (openai_compatible deepseek-flash)
+
+2026-12-06, run `m10-prompt`, one seed per case, 4.12M tokens (M3: 4.96M). The twelve M3
+cases against the 1.5k-token core prompt with `search_knowledge` and `read_knowledge`.
+
+| case | hard | soft failed | rounds (M3) | tokens (M3) | time |
+|---|---|---|---|---|---|
+| cube-easy-empty | pass | objects_created 7 (want 8-200) | 14 (6) | 414k (95k) | 88 s |
+| cube-hard-2x | pass | - | 27 (38) | 1.27M (1.73M) | 214 s |
+| cube-medium-orb | pass | - | 9 (22) | 227k (798k) | 73 s |
+| explain-difficulty | pass | - | 4 (2) | 59k (23k) | 11 s |
+| explain-wall | pass | - | 4 (8) | 61k (112k) | 16 s |
+| extend-pattern | pass | - | 9 (6) | 168k (90k) | 29 s |
+| fairer-tricky | pass | - | 17 (30) | 383k (953k) | 78 s |
+| fix-slot12 | pass | - | 18 (12) | 382k (169k) | 76 s |
+| fix-wall | pass | - | 9 (9) | 139k (126k) | 19 s |
+| recolour | pass | - | 6 (4) | 97k (48k) | 10 s |
+| speed-change | pass | - | 13 (14) | 353k (222k) | 69 s |
+| two-turns | pass | - | 21 (28) | 564k (593k) | 140 s |
+
+Hard assertions: 12 of 12 cases, as at M3. Soft: 1 case with a failure (M3: 2).
+
+Notes:
+
+- No regression on the hard checks. Rounds and tokens moved both ways; with one seed and
+  everything since M3 (patterns, critique, decoration, effects) in the tool set, single
+  cases are noise. The total fell by 17%.
+- The model used the knowledge base in 6 of 12 cases: `guide-gridtext` before building
+  (4 cases), `guide-verification` and `difficulty-scale` in the two longest, and
+  `guide-colours` and `guide-level-settings` in `recolour`. The explain and fix cases did
+  without. In `recolour` it searched twice for which system channel is background or
+  ground, which no entry said; it then read 1000-1003 to find out. Added to
+  `guide-colours` the same day (1000 background, 1001 ground, 1002 ground line, 1013
+  middleground).
+- `cube-easy-empty` built an easy section with 7 objects: three spikes and two 2-block
+  steps, 108 ms windows. Sparse rather than wrong; the soft floor is 8.
+- In 4 cases the model set `target_difficulty` to a star number and the plan refused it
+  (the field is a word, a section's `difficulty` is stars). Fixed the same day: the plan
+  now takes either form in either place, and the tool description says which is which.
+  The table keeps the run as recorded.

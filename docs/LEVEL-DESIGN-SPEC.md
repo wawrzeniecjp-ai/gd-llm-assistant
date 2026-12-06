@@ -2548,6 +2548,48 @@ The system prompt is currently ~4k tokens of tool guidance. It is split as follo
 The existing test that ties the prompt to `tools.py` constants is kept and extended to the
 GridText legend.
 
+## 16.3 As built (M10, 2026-12-06)
+
+**Where.** Entries are in `sidecar/src/gd_ai_assistant/data/knowledge/` (package data,
+beside the role and band tables), not a top-level `data/`. 20 entries: the ten design
+entries of 16.1, the four guides of 16.2, and six more guides for the design tools
+(`guide-gridtext`, `guide-verification`, `guide-patterns`, `guide-decoration`,
+`guide-effects`, `guide-plan-and-music`), which carry what the old prompt said about them.
+
+**Format.** As 16.1. The front matter is read by a small parser (no YAML dependency):
+`key: value`, `[a, b]` lists, and indented `- "..."` items. The id must match the file name.
+
+**Search.** BM25 (k1 1.2, b 0.75) over chunks split at `##` headings; the text before the
+first heading is a chunk under the entry's title. Every chunk is also indexed with its
+entry's title and tags. Words are lowercased, stop words dropped and lightly stemmed
+(plurals, -ing, -ed, a final e; `color` and `colour` meet); snake_case names are indexed
+whole and split. `search_knowledge` returns up to 10 chunks (default 5) with id, title,
+section, text and sources; with nothing found, it lists the ids. Words that match nothing
+are reported as `unmatched_words`. Both tools are local and always offered.
+
+**The core prompt** is 5.8k characters, about 1.5k tokens (the test counts three characters
+a token, so the 2.5k budget fails at 7.5k characters). It keeps the role, the hard rules,
+the knowledge pointer (it names every guide), coordinates, the named properties, the full
+GridText character list, the four verification results, the build workflow of 17.1 and the
+working method. Everything else moved to the guides.
+
+**Tests** tie the prompt to the code: the settable properties and z-layers come from
+`tools.py`; every built-in GridText character is listed, with orbs, pads and portals named;
+`guide-gridtext` lists the custom-legend characters; every knowledge id the prompt names
+exists and every guide is named; every tool named in the prompt or in an entry exists; the
+`difficulty-scale` table matches `difficulty_bands.json`.
+
+**Facts checked while writing.** The cube's jump at 1x on flat ground, simulated with the
+measured physics, is about 135 units long (4.5 blocks, 104 ticks) and 64 high (2 blocks);
+`gamemode-basics` says so.
+
+**The eval** (`evals/BASELINE.md`, run `m10-prompt`): the twelve M3 cases pass every hard
+assertion, as at M3, with one soft failure (M3: two) and 17% fewer tokens (4.12M against
+4.96M). The model used the knowledge base in 6 of 12 cases; its one fruitless search
+(which system channel is the ground) led to adding the system channel ids to `guide-colours`. The run showed models writing a star
+number as `target_difficulty`; the plan now converts it (and a word given as a section's
+`difficulty`), and `update_level_plan`'s description says which field wants which.
+
 ---
 
 # 17. Agent workflow and turn structure
@@ -2783,6 +2825,9 @@ the game (§12.6).
 
 - `knowledge.py`, tools, initial entries, prompt restructuring.
 - **Done when:** core prompt ≤ 2.5k tokens; evals show no regression versus the M3 baseline.
+
+**M10 is done (2026-12-06):** the core prompt is about 1.5k tokens, the knowledge base has
+20 entries, and the M3 cases pass every hard assertion with fewer tokens (§16.3).
 
 ---
 

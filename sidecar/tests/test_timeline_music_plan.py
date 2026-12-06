@@ -177,3 +177,17 @@ def test_the_prompt_block_is_short() -> None:
                         "end_ms": i * 1000 + 999} for i in range(60)]
     block = plan.render_block(big)
     assert block.startswith("## Level plan") and len(block) <= 2400
+
+
+def test_difficulty_is_taken_as_stars_or_words_where_the_plan_wants_the_other() -> None:
+    """Models mix the two forms (M10 eval: 4 of 12 runs set stars as target_difficulty)."""
+    start = plan.new_plan("level", "Level")
+    out = plan.apply_ops(start, [
+        {"op": "set_field", "path": "target_difficulty", "value": 4},
+        {"op": "add_section", "section": {"id": "s1", "name": "A", "start_ms": 0, "end_ms": 8000,
+                                          "difficulty": "hard"}},
+        {"op": "update_section", "id": "s1", "fields": {"difficulty": "insane"}},
+    ])
+
+    assert out["target_difficulty"] == "4"
+    assert out["sections"][0]["difficulty"] == 8

@@ -277,9 +277,25 @@ def test_the_prompt_lists_every_writable_builtin_character() -> None:
     from gd_ai_assistant.agent_prompt import system_prompt
 
     prompt = system_prompt()
-    bullet = prompt[prompt.index("**Characters:**"):prompt.index("**Tall objects")]
+    bullet = prompt[prompt.index("**Characters:**"):prompt.index("custom `legend`")]
     for builtin in BUILTINS:
         assert builtin.char in bullet, builtin
+    # And each orb, pad and portal is named next to its character.
+    for builtin in BUILTINS:
+        named = ("ORB", "PAD", "PORTAL_MODE", "PORTAL_GRAVITY", "PORTAL_SIZE")
+        if builtin.variant and builtin.role.name.startswith(named):
+            assert f"`{builtin.char}` {builtin.variant}" in bullet, builtin
+
+
+def test_the_gridtext_guide_lists_the_custom_legend_characters() -> None:
+    """The prompt's legend points at `guide-gridtext` for custom characters (16.2)."""
+    from gd_ai_assistant.knowledge import default_base
+
+    text = default_base().entries["guide-gridtext"].body
+    line = text[text.index("Usable characters"):text.index("An entry sits")]
+    symbols = [c for c in CUSTOM_CHARS if not c.isalnum()]
+    for char in ["0", "6", "7", "8", "9", *symbols]:
+        assert char in line, char
 
 
 def test_measured_snap_offsets_put_objects_on_the_floor() -> None:

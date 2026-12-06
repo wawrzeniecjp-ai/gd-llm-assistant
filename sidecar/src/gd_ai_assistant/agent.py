@@ -29,7 +29,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from . import capture, properties_table, save_properties, tools
+from . import capture, knowledge, properties_table, save_properties, tools
 from . import catalog as catalog_module
 from .agent_prompt import system_prompt
 from .design import critique as critique_module
@@ -672,6 +672,10 @@ class ToolLoop:
                 return properties_table.search_properties(call.arguments), False
             if tool.spec.name == "describe_class":
                 return properties_table.describe_class(call.arguments), False
+            if tool.spec.name == "search_knowledge":
+                return knowledge.search_knowledge(call.arguments), False
+            if tool.spec.name == "read_knowledge":
+                return knowledge.read_knowledge(call.arguments), False
             if tool.spec.name in tools.DESIGN_TOOLS:
                 return await self._run_design_tool(tool, call)
             # Lazy, and only here. Reading the game's object table costs a handful of

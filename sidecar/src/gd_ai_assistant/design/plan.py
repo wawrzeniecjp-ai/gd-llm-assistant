@@ -21,6 +21,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from .bands import parse_difficulty
 from .constants import SPEEDS
 from .level_model import LevelModel
 from .roles import Role
@@ -177,7 +178,21 @@ def _set_path(plan: dict[str, Any], path: str, value: Any) -> None:
         if not isinstance(target.get(part), dict):
             target[part] = {}
         target = target[part]
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    if parts == ["target_difficulty"] and is_number:
+        # Models write stars here as often as words; the field is text, and the tools
+        # read "4" and "hard" alike (bands.parse_difficulty).
+        value = str(round(value))
     target[parts[-1]] = value
+
+
+def _section_difficulty(fields: dict[str, Any]) -> None:
+    """A section's difficulty is stars, 1-10; accept a word ("hard") and convert it."""
+    value = fields.get("difficulty")
+    if isinstance(value, str):
+        stars = parse_difficulty(value)
+        if stars is not None:
+            fields["difficulty"] = stars
 
 
 def apply_ops(plan: dict[str, Any], ops: list[dict[str, Any]]) -> dict[str, Any]:
@@ -192,6 +207,7 @@ def apply_ops(plan: dict[str, Any], ops: list[dict[str, Any]]) -> dict[str, Any]
                 _set_path(out, str(op["path"]), op.get("value"))
             elif kind == "add_section":
                 section = dict(op["section"])
+                _section_difficulty(section)
                 if any(s["id"] == section.get("id") for s in out["sections"]):
                     raise PlanError(f"a section {section.get('id')!r} already exists")
                 section.setdefault("status", {"gameplay": "todo", "deco": "todo",
@@ -203,6 +219,7 @@ def apply_ops(plan: dict[str, Any], ops: list[dict[str, Any]]) -> dict[str, Any]
             elif kind == "update_section":
                 section = _section(out, op["id"])
                 fields = dict(op["fields"])
+                _section_difficulty(fields)
                 if "id" in fields and fields["id"] != section["id"]:
                     raise PlanError("a section's id cannot change")
                 status = fields.pop("status", None)
