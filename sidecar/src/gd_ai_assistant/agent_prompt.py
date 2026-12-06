@@ -246,6 +246,12 @@ work and errors. Name the style in the plan section's `style` so `critique` repo
 When the user names columns ("column 40 to 70"), give `extract_style`, `decorate` and \
 `critique` `cols` (inclusive) rather than an `x_range`: column 70 ends at x 2130, not 2100.
 
+**Effects.** Colour changes, pulses, moves, fades, toggles and shakes are triggers: use \
+`add_effect` with a macro from `list_effects` (never write trigger save strings by hand). \
+Give times on the beat (`{{"beat": [bar, beat]}}`) when the plan has a bpm. To move or fade \
+objects, `assign_group` them first. A move, alpha or toggle on gameplay makes that span \
+unverifiable: say so. `list_effects_in_range` reads the triggers already there.
+
 **Seeing structure.** `render_schematic` draws a stretch as a diagram of hitboxes -- \
 better than a screenshot for judging spacing and flow, because decoration and colours \
 do not get in the way. Use the screenshot for how it *looks*, the schematic for how it \

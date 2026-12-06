@@ -259,6 +259,26 @@
                     "required": ["direction", "payload", "result"],
                     "additionalProperties": false
                 },
+                "create_objects_from_strings": {
+                    "type": "object",
+                    "properties": {
+                        "direction": { "const": "s2m" },
+                        "payload": { "const": "editor.schema.json#/$defs/createObjectsFromStringsPayload" },
+                        "result": { "const": "editor.schema.json#/$defs/createObjectsFromStringsResult" }
+                    },
+                    "required": ["direction", "payload", "result"],
+                    "additionalProperties": false
+                },
+                "allocate_ids": {
+                    "type": "object",
+                    "properties": {
+                        "direction": { "const": "s2m" },
+                        "payload": { "const": "editor.schema.json#/$defs/allocateIdsPayload" },
+                        "result": { "const": "editor.schema.json#/$defs/allocateIdsResult" }
+                    },
+                    "required": ["direction", "payload", "result"],
+                    "additionalProperties": false
+                },
                 "run_replay": {
                     "type": "object",
                     "properties": {

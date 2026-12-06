@@ -75,6 +75,17 @@ def beat_times(music: dict[str, Any], start_ms: float, end_ms: float,
     return out
 
 
+def ms_of_beat(music: dict[str, Any] | Any, n: float) -> float:
+    """Song ms of beat number `n` (counted from 0, fractions allowed), across tempo
+    changes."""
+    tempi = _tempi(dict(music))
+    tempo = tempi[0]
+    for candidate in tempi:
+        if candidate.beat_index <= n + 1e-9:
+            tempo = candidate
+    return tempo.at_ms + (n - tempo.beat_index) * 60000.0 / tempo.bpm
+
+
 def beat_grid(music: dict[str, Any], timeline: Timeline, x_range: tuple[float, float],
               subdivision: int = 1) -> dict[str, Any]:
     """The `beat_grid` tool's answer: every beat (and subdivision) in the x range."""

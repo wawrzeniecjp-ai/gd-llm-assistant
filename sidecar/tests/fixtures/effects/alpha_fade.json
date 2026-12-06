@@ -1,0 +1,13 @@
+{
+ "name": "alpha_fade",
+ "settings": "Group ID 9; Opacity 0.20; Fade Time 0.50",
+ "macro": "alpha_fade",
+ "params": {
+  "group": 9,
+  "to_opacity": 0.2,
+  "duration_ms": 500
+ },
+ "x": 2895.0,
+ "id": 1007,
+ "save": "1,1007,2,2895,3,255,155,1,36,1,51,9,10,0.5,35,0.2"
+}

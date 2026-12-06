@@ -1,0 +1,13 @@
+{
+ "name": "shake",
+ "settings": "Strength 2.00; Interval 0.05; Duration 0.50",
+ "macro": "shake",
+ "params": {
+  "strength": 2,
+  "interval": 0.05,
+  "duration_ms": 500
+ },
+ "x": 3435.0,
+ "id": 1520,
+ "save": "1,1520,2,3435,3,255,155,1,36,1,10,0.5,75,2,84,0.05"
+}

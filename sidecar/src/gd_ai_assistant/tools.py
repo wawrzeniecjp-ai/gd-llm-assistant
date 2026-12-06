@@ -804,7 +804,7 @@ DESIGN_TOOLS = frozenset(
     {"render_grid", "place_grid", "render_schematic", "verify_section", "simulate_inputs",
      "playtest_verify", "get_level_plan", "update_level_plan", "beat_grid",
      "search_patterns", "place_pattern", "extract_pattern", "critique", "extract_style",
-     "decorate"}
+     "decorate", "list_effects", "add_effect", "list_effects_in_range"}
 )
 
 
@@ -1186,6 +1186,7 @@ def _design_tools() -> list[Tool]:
         *_plan_tools(),
         *_pattern_tools(),
         _critique_tool(),
+        *_effect_tools(),
         *_style_tools(),
     ]
 
@@ -1265,6 +1266,78 @@ def _style_tools() -> list[Tool]:
             mutates_objects=True,
             is_action=True,
             requires=("get_level_objects", "create_objects"),
+        ),
+    ]
+
+
+def _effect_tools() -> list[Tool]:
+    """Trigger macros (LEVEL-DESIGN-SPEC.md 12.5)."""
+    from .design.effects import MACROS
+
+    return [
+        Tool(
+            spec=ToolSpec(
+                name="list_effects",
+                description="The trigger macros add_effect knows: names, params, what each "
+                            "does, and how to give a time.",
+                parameters={"type": "object", "additionalProperties": False,
+                            "properties": {}},
+            ),
+            protocol_type=None,
+            mutates_objects=False,
+            is_action=False,
+        ),
+        Tool(
+            spec=ToolSpec(
+                name="add_effect",
+                description=(
+                    "Add triggers from a macro (see list_effects): colour changes and "
+                    "pulses, pulses on the beat, moving, fading or toggling a group, a "
+                    "camera shake; or assign_group to give objects a group first. Triggers "
+                    "fire when the player passes their x and go in a lane above the "
+                    "gameplay (row 20 up). Times: {\"ms\": level time}, {\"x\": ...} or "
+                    "{\"beat\": [bar, beat, sub]}. Returns the created uids, the lane rows "
+                    "and any allocated group. A move, alpha or toggle on a group holding "
+                    "solids or hazards makes that span unverifiable: the result lists it, "
+                    "and you must tell the user. `preview` compiles without creating."
+                ),
+                parameters={
+                    "type": "object",
+                    "required": ["macro", "params"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "macro": {"type": "string", "enum": sorted(MACROS)},
+                        "params": {"type": "object",
+                                   "description": "The macro's params, as list_effects "
+                                                  "gives them."},
+                        "preview": {"type": "boolean", "default": False},
+                    },
+                },
+            ),
+            protocol_type=None,
+            mutates_objects=True,
+            is_action=True,
+            requires=("get_level_objects", "create_objects_from_strings"),
+        ),
+        Tool(
+            spec=ToolSpec(
+                name="list_effects_in_range",
+                description="The triggers in a range, each decoded as the macro that "
+                            "would make it where one matches (else its named properties), "
+                            "with its x, lane position and time.",
+                parameters={
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "x_range": {**_RANGE, "description": "Level units, [start, end]."},
+                        "cols": _COLS,
+                    },
+                },
+            ),
+            protocol_type=None,
+            mutates_objects=False,
+            is_action=False,
+            requires=("get_level_objects",),
         ),
     ]
 

@@ -583,6 +583,62 @@ class FakeEditor:
         self._mutated()
         return {"created": created, "count": len(created)}
 
+    def _handle_create_objects_from_strings(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Like the mod: the whole batch is validated before anything is created."""
+        parsed: list[tuple[int, float, float, dict[int, str]]] = []
+        for index, entry in enumerate(payload["objects"]):
+            parts = entry["save"].split(",")
+            if len(parts) % 2:
+                raise _Refused("INVALID_REQUEST", f"objects[{index}]: odd number of fields")
+            keys = {}
+            for key, value in zip(parts[::2], parts[1::2], strict=True):
+                if not key.isdigit():
+                    raise _Refused("INVALID_REQUEST", f"objects[{index}]: key {key!r}")
+                keys[int(key)] = value
+            try:
+                type_id, x, y = int(keys.pop(1)), float(keys.pop(2)), float(keys.pop(3))
+            except (KeyError, ValueError):
+                raise _Refused("INVALID_REQUEST",
+                               f"objects[{index}]: keys 1, 2 and 3 are needed") from None
+            if not 0 < type_id <= 10000:
+                raise _Refused("INVALID_OBJECT_ID", f"object id {type_id} is out of range")
+            parsed.append((type_id, x, y, keys))
+        created: list[int] = []
+        for type_id, x, y, keys in parsed:
+            uid = next(self._uids)
+            self.objects[uid] = FakeObject(uid, type_id, {"x": x, "y": y}, keys)
+            created.append(uid)
+        self._count("created", len(created))
+        self._mutated()
+        return {"created": created, "count": len(created)}
+
+    def _handle_allocate_ids(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Lowest ids not used by any object (save keys 57, 21/22, 80, 20) nor excluded."""
+        kind = payload["kind"]
+        used = set(payload.get("exclude") or [])
+        for obj in self.objects.values():
+            if kind == "group":
+                used.update(int(g) for g in obj.extra.get(57, "").split(".") if g)
+                used.update(int(g) for g in obj.props.get("groups") or [])
+            elif kind == "color":
+                # 21/22: an object's channels; 23: a colour trigger's target.
+                used.update(int(obj.extra[k]) for k in (21, 22, 23) if k in obj.extra)
+                used.update(int(obj.props[n]) for n in ("color_channel_1", "color_channel_2")
+                            if n in obj.props)
+            elif kind == "item":
+                used.update(int(obj.extra[k]) for k in (80,) if k in obj.extra)
+            else:
+                used.add(int(obj.extra.get(20, 0)))
+        ids: list[int] = []
+        candidate = 0 if kind == "editor_layer" else 1
+        while len(ids) < payload.get("count", 1):
+            if kind == "color" and candidate > 999:
+                raise _Refused("LIMIT_EXCEEDED", "no free colour channel below 1000")
+            if candidate not in used:
+                ids.append(candidate)
+            candidate += 1
+        return {"ids": ids}
+
     def _handle_modify_objects(self, payload: dict[str, Any]) -> dict[str, Any]:
         found, missing = self._resolve_all(payload["targets"])
         for obj in found:

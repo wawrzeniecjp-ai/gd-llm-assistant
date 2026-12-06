@@ -20,6 +20,12 @@ SIM1_ROLES = frozenset({Role.SOLID, Role.HAZARD, Role.ORB, Role.PAD, Role.PORTAL
 #: meeting one is unverifiable when it does.
 SIM1_ORBS = frozenset({"yellow", "pink", "blue", "spider"})
 SIM1_PADS = frozenset({"yellow", "pink", "blue", "spider"})
+#: Triggers that move, hide or disable a group: move, alpha, toggle, rotate, follow and
+#: scale. On a group holding gameplay objects they change the level as it plays, which
+#: the simulator does not follow (LEVEL-DESIGN-SPEC.md 12.4).
+GROUP_GAMEPLAY_TRIGGERS = frozenset({901, 1007, 1049, 1346, 1347, 2067})
+#: Save key of a trigger's target group (`targetGroupID`).
+_TARGET_GROUP_KEY = 51
 
 
 class Box:
@@ -183,7 +189,41 @@ def world_from_model(model: LevelModel) -> World:
             bodies.append(made)
         elif made is not None:
             unsupported.append(made)
+    unsupported.extend(triggered_gameplay(model))
     return World(bodies, unsupported)
+
+
+def triggered_gameplay(model: Iterable[Any]) -> list[dict[str, Any]]:
+    """An `unsupported` record for each trigger that moves, hides or disables a group
+    holding gameplay objects, and for each of those objects: any span holding either is
+    unverifiable (12.4)."""
+    by_group: dict[int, list[Any]] = {}
+    triggers = []
+    for obj in model:
+        if obj.type_id in GROUP_GAMEPLAY_TRIGGERS:
+            triggers.append(obj)
+        elif obj.is_gameplay and obj.role.value != "start_pos":
+            for group in obj.groups:
+                by_group.setdefault(group, []).append(obj)
+    records: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for trigger in triggers:
+        try:
+            group = int(float(trigger.raw.get(_TARGET_GROUP_KEY, "0")))
+        except ValueError:
+            continue
+        members = by_group.get(group)
+        if not members:
+            continue
+        reason = f"trigger {trigger.type_id} changes group {group}, which holds gameplay"
+        records.append({"uid": trigger.uid, "id": trigger.type_id, "x": trigger.x,
+                        "y": trigger.y, "reason": reason})
+        for obj in members:
+            if obj.uid not in seen:
+                seen.add(obj.uid)
+                records.append({"uid": obj.uid, "id": obj.type_id, "x": obj.x, "y": obj.y,
+                                "reason": f"in group {group}, which a trigger changes"})
+    return records
 
 
 def world_from_objects(objects: Iterable[Mapping[str, Any]], roles: RoleTable) -> World:

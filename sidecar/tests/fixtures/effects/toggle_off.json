@@ -1,0 +1,12 @@
+{
+ "name": "toggle_off",
+ "settings": "Group ID 10; Activate Group NOT ticked",
+ "macro": "toggle_group",
+ "params": {
+  "group": 10,
+  "on": false
+ },
+ "x": 3255.0,
+ "id": 1049,
+ "save": "1,1049,2,3255,3,255,155,1,36,1,51,10"
+}

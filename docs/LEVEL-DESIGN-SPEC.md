@@ -2168,6 +2168,35 @@ The tool result says so.
 - `list_effects_in_range { x_range }` → triggers in the range, decoded through the macro
   table where they match a macro shape (otherwise described raw via `properties.json` names).
 
+## 12.6 As built (M9, 2026-12-06)
+
+- `design/effects.py` holds the macros; the agent's `add_effect` allocates, places and
+  creates. `color_pulse` takes `channel` or `group`; `pulse_on_beats` does too, and its
+  `strength` (0-1, default 0.5) is how much of the gap to the next pulse the fade-out
+  fills. `move_loop` alternates legs of half a period on the beat grid, in whole periods
+  so the group ends where it started. `assign_group` modifies `groups` through
+  `modify_objects`, allocating with `allocate_ids` when no group is given.
+- `at` `{ms}` is level time (from the level start), not song time; `{beat}` is song time
+  through the plan's music, with an optional `subdivision` (default 2) for `sub`.
+- **Fixtures** (`sidecar/tests/fixtures/effects/`, captured with
+  `scripts/capture_effects.py`): eight triggers made by hand, one per trigger shape. All
+  eight now compile exactly (`compare_save`, both ways, ignoring y and editor layers).
+  The capture found what the bindings do not say:
+  - every trigger the editor makes carries key 36 = 1 (unannotated; named `isTrigger`
+    here) and `mainColorKeyIndex` (155) = 1;
+  - a colour trigger always writes `opacity` (35) = 1, and a pulse `legacyHSV` (210) = 1;
+  - a pulse keeps its target **channel** in `targetGroupID` (51), not `targetColor`
+    (23); `pulseTargetType` (52) = 1 marks a group;
+  - move offsets are 30 per cell in the save string (the editor shows 10 per cell);
+  - colour R, G, B are keys 7, 8, 9, which the bindings do not annotate.
+- **Gameplay-affecting triggers:** the simulator reads them from the level as well
+  (`sim.world.triggered_gameplay`): a move, alpha, toggle, rotate, follow or scale trigger
+  whose target group holds gameplay objects marks itself and those objects unsupported,
+  so any span holding either verifies `unverifiable`. `add_effect` lists the span.
+- **In game (2026-12-06):** 100 colour triggers created from strings and reverted with one
+  revert (S-L8), and a 16-bar `pulse_on_beats` (64 pulses) likewise. `allocate_ids`
+  returns the game's free ids and honours `exclude`.
+
 ---
 
 # 13. Schematic renderer
@@ -2661,7 +2690,7 @@ Each spike has an exit criterion and blocks the listed milestone. Findings are r
 | S-L5 | Can the playtest start point be set without creating a start position? | Yes/no with mechanism | M2 (optional) |
 | S-L6 | Where are music guidelines stored, and can they be written with undo? | Read and write round-trip on a real level | M4 (`set_guidelines` only) |
 | S-L7 | Song length, file path, offset sign/units for official and custom songs | Values for 2 official + 1 custom song match the editor | M4 |
-| S-L8 | `createObjectsFromString` inside a transaction: undo behaviour, object limit, uid reporting | 100 triggers created and reverted with one undo | M9 |
+| S-L8 | `createObjectsFromString` inside a transaction: undo behaviour, object limit, uid reporting | 100 triggers created and reverted with one undo (**passed 2026-12-06**, §12.6) | M9 |
 | S-L9 | Per-id grid snap offsets (slabs, small spikes, orbs) as applied by the editor's own placement | Offsets for the built-in legend ids recorded in `roles.json` | M1 (for `=`/`-`/`,` only) |
 | S-L10 | Revision counter: does every mutation path (user edit, undo, redo, paste, mod) increment it? | Counter changes in each of the 6 cases | M0 |
 
@@ -2745,6 +2774,10 @@ onwards.
   save-string fixtures, tools.
 - **Done when:** every macro's compiled string matches its in-game fixture; a
   `pulse_on_beats` over 16 bars creates and reverts with one undo.
+
+**M9 is done (2026-12-06):** all eight fixtures match, and the 16-bar `pulse_on_beats`
+(64 triggers) and S-L8's 100 triggers were each created and reverted with one revert in
+the game (§12.6).
 
 ## M10 — Knowledge base and prompt split (parallel track)
 

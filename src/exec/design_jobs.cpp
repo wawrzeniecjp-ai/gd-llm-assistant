@@ -10,13 +10,16 @@
 #include <array>
 #include <charconv>
 #include <cstdint>
+#include <cmath>
 #include <optional>
+#include <unordered_set>
 #include <string>
 #include <vector>
 
 #include "../editor/level_revision.hpp"
 #include "../editor/object_catalog.hpp"
 #include "../editor/properties.hpp"
+#include "../editor/transaction.hpp"
 #include "replay.hpp"
 
 using namespace geode::prelude;
@@ -329,6 +332,215 @@ private:
     matjson::Value m_failed;
 };
 
+// ---------------------------------------------------------------------------
+// create_objects_from_strings (LEVEL-DESIGN-SPEC.md 12, 19)
+// ---------------------------------------------------------------------------
+
+constexpr std::size_t kMaxStrings = 1000;
+/// Objects created per frame slice: a thousand triggers in one slice would stall a frame.
+constexpr std::size_t kStringsPerSlice = 25;
+/// The furthest a save string's position may be from the origin.
+constexpr double kMaxCoordinate = 1.0e7;
+
+/// One validated save string: one object, its type id, and its position.
+struct SaveString {
+    std::string text;
+    int type = 0;
+};
+
+/// Parse `k,v,k,v,...` into a lookup, or say what is wrong with it.
+geode::Result<SaveString, std::pair<std::string, std::string>> validateSaveString(
+    std::string const& text, std::size_t index
+) {
+    auto bad = [index](char const* code, std::string const& why) {
+        return Err(std::make_pair(std::string(code),
+                                  fmt::format("objects[{}]: {}", index, why)));
+    };
+    if (text.empty()) {
+        return bad("INVALID_REQUEST", "the save string is empty");
+    }
+    if (text.find(';') != std::string::npos) {
+        return bad("INVALID_REQUEST", "one object per string (no ';')");
+    }
+    std::optional<std::string> keyType, keyX, keyY;
+    std::size_t start = 0;
+    bool isKey = true;
+    std::string key;
+    while (start <= text.size()) {
+        auto end = text.find(',', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        auto part = text.substr(start, end - start);
+        if (isKey) {
+            key = part;
+        } else if (key == "1") {
+            keyType = part;
+        } else if (key == "2") {
+            keyX = part;
+        } else if (key == "3") {
+            keyY = part;
+        }
+        isKey = !isKey;
+        start = end + 1;
+    }
+    if (!keyType) {
+        return bad("INVALID_REQUEST", "key 1 (the object id) is missing");
+    }
+    int type = 0;
+    auto [ptr, ec] = std::from_chars(keyType->data(), keyType->data() + keyType->size(), type);
+    if (ec != std::errc() || ptr != keyType->data() + keyType->size()) {
+        return bad("INVALID_REQUEST", "key 1 (the object id) is not an integer");
+    }
+    if (type <= 0 || type > 10000) {
+        return bad("INVALID_OBJECT_ID", fmt::format("object id {} is out of range", type));
+    }
+    for (auto const& [name, value] : {std::make_pair("2 (x)", keyX), std::make_pair("3 (y)", keyY)}) {
+        if (!value) {
+            return bad("INVALID_REQUEST", fmt::format("key {} is missing", name));
+        }
+        char* parsedEnd = nullptr;
+        auto const number = std::strtod(value->c_str(), &parsedEnd);
+        if (parsedEnd == value->c_str() || !std::isfinite(number)
+            || std::fabs(number) > kMaxCoordinate) {
+            return bad("INVALID_REQUEST", fmt::format("key {} is not a position in the level", name));
+        }
+    }
+    return Ok(SaveString{text, type});
+}
+
+/// Creates objects from game save strings, in the turn's transaction (one Revert removes
+/// them all). The game parses each string itself: the mod never rewrites one.
+class CreateFromStringsJob final : public Job {
+public:
+    explicit CreateFromStringsJob(std::vector<SaveString> strings)
+        : m_strings(std::move(strings)) {}
+
+    bool step() override {
+        auto* editor = LevelEditorLayer::get();
+        if (editor == nullptr) {
+            m_outcome = JobOutcome::failure("EDITOR_NOT_OPEN", "No editor layer is active.");
+            return true;
+        }
+        auto const end = std::min(m_strings.size(), m_index + kStringsPerSlice);
+        for (; m_index < end; ++m_index) {
+            // noUndo: the mod does not claim undo entries; revert is the transaction's
+            // job (D2). noLimit: the per-turn cap is the sidecar's (SPEC.md 6.1.4).
+            auto* created = editor->createObjectsFromString(m_strings[m_index].text, true, true);
+            if (created == nullptr || created->count() == 0) {
+                ++m_failed;
+                continue;
+            }
+            for (auto* node : CCArrayExt<CCObject*>(created)) {
+                if (auto* object = typeinfo_cast<GameObject*>(node)) {
+                    editor::TransactionManager::get().recordCreated(object->m_uniqueID);
+                    m_created.push_back(object->m_uniqueID);
+                }
+            }
+        }
+        if (m_index < m_strings.size()) {
+            return false;
+        }
+        auto result = matjson::Value::object();
+        auto created = matjson::Value::array();
+        for (auto const id : m_created) {
+            created.push(id);
+        }
+        result["created"] = std::move(created);
+        result["count"] = static_cast<int>(m_created.size());
+        if (m_failed > 0) {
+            result["failed"] = m_failed;
+        }
+        m_outcome = JobOutcome::success(std::move(result));
+        return true;
+    }
+
+    JobOutcome takeOutcome() override {
+        return std::move(m_outcome);
+    }
+
+    std::string_view type() const override {
+        return "create_objects_from_strings";
+    }
+
+private:
+    std::vector<SaveString> m_strings;
+    std::vector<std::int32_t> m_created;
+    std::size_t m_index = 0;
+    int m_failed = 0;
+    JobOutcome m_outcome = JobOutcome::failure("INTERNAL_ERROR", "not run");
+};
+
+// ---------------------------------------------------------------------------
+// allocate_ids (LEVEL-DESIGN-SPEC.md 12.3)
+// ---------------------------------------------------------------------------
+
+constexpr int kMaxAllocate = 64;
+/// Colour channels above this are the game's special ones (BG 1000, ground 1001, ...).
+constexpr int kLastUserColorChannel = 999;
+
+/// Free ids from the game's own allocators. Each id handed out joins the exclusion
+/// set, so one call never returns the same id twice.
+class AllocateIdsJob final : public Job {
+public:
+    AllocateIdsJob(std::string kind, int count, std::unordered_set<int> exclude)
+        : m_kind(std::move(kind)), m_count(count), m_exclude(std::move(exclude)) {}
+
+    bool step() override {
+        auto* editor = LevelEditorLayer::get();
+        if (editor == nullptr) {
+            m_outcome = JobOutcome::failure("EDITOR_NOT_OPEN", "No editor layer is active.");
+            return true;
+        }
+        auto ids = matjson::Value::array();
+        int colour = 0;
+        for (int i = 0; i < m_count; ++i) {
+            int id = 0;
+            if (m_kind == "group") {
+                id = editor->getNextFreeGroupID(m_exclude);
+            } else if (m_kind == "item") {
+                id = editor->getNextFreeItemID(m_exclude);
+            } else if (m_kind == "editor_layer") {
+                id = editor->getNextFreeEditorLayer(m_exclude);
+            } else {
+                // The game's colour allocator takes no exclusion set: it gives the first
+                // channel no object uses. Further ones count up from it, past any excluded.
+                colour = colour == 0 ? editor->getNextColorChannel() : colour + 1;
+                while (m_exclude.contains(colour)) {
+                    ++colour;
+                }
+                if (colour > kLastUserColorChannel) {
+                    m_outcome = JobOutcome::failure(
+                        "LIMIT_EXCEEDED", "no free colour channel below 1000"
+                    );
+                    return true;
+                }
+                id = colour;
+            }
+            m_exclude.insert(id);
+            ids.push(id);
+        }
+        auto result = matjson::Value::object();
+        result["ids"] = std::move(ids);
+        m_outcome = JobOutcome::success(std::move(result));
+        return true;
+    }
+
+    JobOutcome takeOutcome() override {
+        return std::move(m_outcome);
+    }
+
+    std::string_view type() const override {
+        return "allocate_ids";
+    }
+
+private:
+    std::string m_kind;
+    int m_count;
+    std::unordered_set<int> m_exclude;
+    JobOutcome m_outcome = JobOutcome::failure("INTERNAL_ERROR", "not run");
+};
+
 std::optional<int> optionalInt(matjson::Value const& payload, char const* key, int fallback) {
     if (!payload.contains(key) || payload[key].isNull()) {
         return fallback;
@@ -344,12 +556,70 @@ std::optional<int> optionalInt(matjson::Value const& payload, char const* key, i
 
 bool isDesignRequest(std::string_view type) {
     return type == "get_level_objects" || type == "describe_object_types"
-        || type == "run_replay";
+        || type == "run_replay" || type == "create_objects_from_strings"
+        || type == "allocate_ids";
 }
 
 std::unique_ptr<Job> makeDesignJob(std::string_view type, matjson::Value const& payload) {
     if (type == "run_replay") {
         return makeReplayJob(payload);
+    }
+    if (type == "create_objects_from_strings") {
+        if (!payload.contains("objects") || !payload["objects"].isArray()) {
+            return invalid("'objects' must be an array of {save: string}");
+        }
+        auto const& objects = payload["objects"];
+        if (objects.size() == 0 || objects.size() > kMaxStrings) {
+            return std::make_unique<FailedJob>(
+                objects.size() == 0 ? "INVALID_REQUEST" : "LIMIT_EXCEEDED",
+                fmt::format("between 1 and {} save strings per request", kMaxStrings)
+            );
+        }
+        // Validated whole before anything is created: one bad string rejects the batch.
+        std::vector<SaveString> strings;
+        strings.reserve(objects.size());
+        std::size_t index = 0;
+        for (auto const& entry : objects) {
+            auto text = entry.isObject() && entry.contains("save")
+                ? entry["save"].asString() : geode::Err(std::string("missing"));
+            if (!text) {
+                return invalid(fmt::format("objects[{}]: needs a 'save' string", index));
+            }
+            auto valid = validateSaveString(text.unwrap(), index);
+            if (!valid) {
+                auto [code, message] = valid.unwrapErr();
+                return std::make_unique<FailedJob>(std::move(code), std::move(message));
+            }
+            strings.push_back(std::move(valid.unwrap()));
+            ++index;
+        }
+        return std::make_unique<CreateFromStringsJob>(std::move(strings));
+    }
+    if (type == "allocate_ids") {
+        auto kind = payload.contains("kind") ? payload["kind"].asString()
+                                              : geode::Err(std::string("missing"));
+        if (!kind || (kind.unwrap() != "group" && kind.unwrap() != "color"
+                      && kind.unwrap() != "item" && kind.unwrap() != "editor_layer")) {
+            return invalid("'kind' must be group, color, item or editor_layer");
+        }
+        auto count = optionalInt(payload, "count", 1);
+        if (!count || *count < 1 || *count > kMaxAllocate) {
+            return invalid(fmt::format("'count' must be an integer from 1 to {}", kMaxAllocate));
+        }
+        std::unordered_set<int> exclude;
+        if (payload.contains("exclude")) {
+            if (!payload["exclude"].isArray()) {
+                return invalid("'exclude' must be an array of integers");
+            }
+            for (auto const& value : payload["exclude"]) {
+                auto id = value.asInt();
+                if (!id) {
+                    return invalid("'exclude' must contain integers");
+                }
+                exclude.insert(static_cast<int>(id.unwrap()));
+            }
+        }
+        return std::make_unique<AllocateIdsJob>(kind.unwrap(), *count, std::move(exclude));
     }
     if (type == "get_level_objects") {
         auto limit = optionalInt(payload, "limit", kDefaultLevelPage);

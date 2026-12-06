@@ -34,6 +34,7 @@ from . import catalog as catalog_module
 from .agent_prompt import system_prompt
 from .design import critique as critique_module
 from .design import decorate as decorate_module
+from .design import effects as effects_module
 from .design import grid_tools, pattern_tools
 from .design import music as music_module
 from .design import plan as plan_module
@@ -745,6 +746,8 @@ class ToolLoop:
             # The library alone: no level read.
             result = pattern_tools.search_patterns(args)
             return result, "error" in result
+        if tool.spec.name == "list_effects":
+            return effects_module.list_effects(), False
         try:
             grid = Grid.from_constants()
             model = await self._snapshot.get()
@@ -780,7 +783,7 @@ class ToolLoop:
 
         if name in ("verify_section", "simulate_inputs", "beat_grid", "get_level_plan",
                     "update_level_plan", "render_schematic", "place_grid", "critique",
-                    "decorate"):
+                    "decorate", "add_effect", "list_effects_in_range"):
             settings = await self._level_settings()
             args = {**args, "_level_start_speed": settings.get("start_speed", "1x")}
         if name == "verify_section":
@@ -791,7 +794,8 @@ class ToolLoop:
             result = inputs_module.simulate_inputs(model, args)
             return result, "error" in result
 
-        if name in ("critique", "extract_style", "decorate") and args.get("cols") \
+        if name in ("critique", "extract_style", "decorate", "list_effects_in_range") \
+                and args.get("cols") \
                 and not args.get("x_range"):
             # Inclusive columns: column c spans [30c, 30c + 30), so "to column 70" ends
             # at 2130, not 2100 (two runs of the M8 eval missed column 70 that way).
@@ -809,6 +813,18 @@ class ToolLoop:
         if name == "decorate":
             result = await self._decorate(model, grid, args)
             return result, "error" in result
+
+        if name == "add_effect":
+            result = await self._add_effect(model, grid, args)
+            return result, "error" in result
+
+        if name == "list_effects_in_range":
+            if not args.get("x_range") or len(args["x_range"]) != 2:
+                return {"error": "give `x_range` as [start, end] in level units, or "
+                        "`cols`"}, True
+            x0, x1 = (float(v) for v in args["x_range"])
+            return effects_module.list_effects_in_range(
+                model, (x0, x1), self._timeline(model, args)), False
 
         if name in ("get_level_plan", "update_level_plan", "beat_grid"):
             result = self._plan_tool(name, model, args)
@@ -1061,6 +1077,127 @@ class ToolLoop:
                     "deleted", "problems": problems, **summary}
         return {"created": len(created), "recolored": len(recolors), "deleted": len(clear),
                 "invariant": "held", **summary}
+
+    async def _add_effect(self, model: Any, grid: Grid, args: dict[str, Any]
+                          ) -> dict[str, Any]:
+        """`add_effect` (LEVEL-DESIGN-SPEC.md 12.5): compile a macro, place its triggers in
+        the lane, and create them from save strings in the turn's transaction."""
+        macro = str(args.get("macro") or "")
+        params = args.get("params") if isinstance(args.get("params"), dict) else {}
+        if macro == "assign_group":
+            return await self._assign_group(model, params, bool(args.get("preview")))
+        plan = self._load_plan() or {}
+        music = plan.get("music") or {}
+        ctx = effects_module.Context(self._timeline(model, args),
+                                     music if music.get("bpm") else None)
+        try:
+            triggers = effects_module.compile_effect(macro, params, ctx)
+        except effects_module.EffectError as exc:
+            return {"error": str(exc)}
+        lane = int(plan.get("trigger_lane_row") or effects_module.DEFAULT_LANE_ROW)
+        existing = [(o.x, o.y) for o in model if o.role is Role.TRIGGER]
+        effects_module.place_in_lane(triggers, existing, grid.ground_top_y, lane)
+        layer = plan.get("trigger_editor_layer")
+        if isinstance(layer, int) and layer > 0:
+            for trigger in triggers:
+                trigger.props["editorLayer"] = layer
+        xs = [t.x for t in triggers]
+        summary: dict[str, Any] = {
+            "macro": macro, "triggers": len(triggers),
+            "x_range": [round(min(xs), 1), round(max(xs), 1)],
+            "lane_rows": sorted({t.row for t in triggers}),
+        }
+        spans = effects_module.gameplay_spans(triggers, model)
+        if spans:
+            summary["unverifiable"] = spans
+            summary["note"] = ("these triggers change gameplay objects: the simulator cannot "
+                               "check the listed spans any more; tell the user")
+        if args.get("preview"):
+            return {"preview": True, **summary,
+                    "first": effects_module.describe_trigger(
+                        effects_module.TRIGGER_IDS[triggers[0].kind], triggers[0].keys())}
+        if self._objects_used + len(triggers) > self._max_objects:
+            return {"error": f"refused: this would take the turn to "
+                    f"{self._objects_used + len(triggers)} objects, over the "
+                    f"{self._max_objects} limit", **summary}
+        if self._txn_id is None:
+            opened, is_error = await self._begin_transaction()
+            if is_error:
+                return opened
+        payload = {"objects": [{"save": t.save_string()} for t in triggers]}
+        response = await self._link.request("create_objects_from_strings", payload)
+        self._snapshot.invalidate()
+        if not response.ok:
+            return self._request_failed("create_objects_from_strings", response)
+        result = response.result if isinstance(response.result, dict) else {}
+        created = [int(u) for u in result.get("created") or []]
+        self._objects_used += len(created)
+        self._actions.append(ActionRecord(
+            kind="create_objects", count=len(created),
+            summary=f"Added {len(created)} trigger(s) ({macro}) at x "
+                    f"{summary['x_range'][0]:g}-{summary['x_range'][1]:g}, row {lane} up"))
+        out = {"created": created[:50], "count": len(created), **summary}
+        if result.get("failed"):
+            out["failed"] = result["failed"]
+        return out
+
+    async def _assign_group(self, model: Any, params: dict[str, Any], preview: bool
+                            ) -> dict[str, Any]:
+        """`assign_group`: add a group to existing objects (no trigger). The group is
+        allocated by the game when not given (12.3)."""
+        uids = params.get("uids")
+        if not isinstance(uids, list) or not uids or not all(
+                isinstance(u, int) and not isinstance(u, bool) for u in uids):
+            return {"error": "`uids` must be a list of object ids"}
+        by_uid = {o.uid: o for o in model}
+        missing = [u for u in uids if u not in by_uid]
+        if missing:
+            return {"error": f"no objects {missing[:10]} in the level"}
+        group = params.get("group")
+        if group is not None and (not isinstance(group, int) or not 1 <= group <= 9999):
+            return {"error": "`group` must be an integer from 1 to 9999"}
+        full = [u for u in uids if group not in by_uid[u].groups and len(by_uid[u].groups) >= 10]
+        if full:
+            return {"error": f"objects {full[:10]} already have 10 groups, the game's limit"}
+        if preview:
+            return {"preview": True, "objects": len(uids),
+                    "group": group if group is not None else "allocated when applied"}
+        if self._objects_used + len(uids) > self._max_objects:
+            return {"error": f"refused: this would take the turn to "
+                    f"{self._objects_used + len(uids)} objects, over the "
+                    f"{self._max_objects} limit"}
+        allocated = False
+        if group is None:
+            response = await self._link.request("allocate_ids", {"kind": "group", "count": 1})
+            if not response.ok:
+                return self._request_failed("allocate_ids", response)
+            group = int((response.result or {}).get("ids", [0])[0])
+            allocated = True
+        if self._txn_id is None:
+            opened, is_error = await self._begin_transaction()
+            if is_error:
+                return opened
+        batches: dict[tuple[int, ...], list[int]] = {}
+        for uid in uids:
+            groups = tuple(sorted(set(by_uid[uid].groups) | {group}))
+            batches.setdefault(groups, []).append(uid)
+        modified = 0
+        for groups, targets in batches.items():
+            payload = {"targets": targets, "set": {"groups": list(groups)}}
+            response = await self._link.request("modify_objects", payload)
+            if not response.ok:
+                self._snapshot.invalidate()
+                return self._request_failed("modify_objects", response)
+            modified += int((response.result or {}).get("modified_count", len(targets)))
+            self._actions.append(_describe("modify_objects", payload, response.result or {}))
+        self._snapshot.invalidate()
+        self._objects_used += len(uids)
+        out: dict[str, Any] = {"group": group, "allocated": allocated, "modified": modified}
+        gameplay = sum(1 for u in uids if by_uid[u].is_gameplay)
+        if gameplay:
+            out["note"] = (f"{gameplay} of these are gameplay objects: a move, alpha or "
+                           "toggle on this group will make their span unverifiable")
+        return out
 
     def _invariant_problems(self, after: Any, x_range: tuple[float, float],
                             before: dict[int, tuple], created: list[int],

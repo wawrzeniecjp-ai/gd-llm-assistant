@@ -82,6 +82,9 @@ def test_registry_covers_every_message_in_the_spec() -> None:
         "run_replay",
         # the level's song (LEVEL-DESIGN-SPEC.md 8.2)
         "get_level_music",
+        # effects: raw save strings and free ids (LEVEL-DESIGN-SPEC.md 12)
+        "create_objects_from_strings",
+        "allocate_ids",
         # events, mod -> sidecar
         "editor_closed",
         "level_changed",

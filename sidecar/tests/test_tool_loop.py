@@ -883,7 +883,8 @@ def test_every_mutating_tool_maps_to_a_protocol_request() -> None:
     """A mutating tool either is a mod request or is built from the mutating ones."""
     for tool in tools.TOOLS.values():
         if tool.mutates_objects or tool.is_action:
-            builds = "create_objects" in tool.requires
+            builds = bool({"create_objects", "create_objects_from_strings"}
+                          & set(tool.requires))
             assert tool.protocol_type is not None or builds, tool.spec.name
 
 

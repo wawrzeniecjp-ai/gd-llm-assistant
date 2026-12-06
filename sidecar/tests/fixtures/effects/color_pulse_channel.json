@@ -1,0 +1,19 @@
+{
+ "name": "color_pulse_channel",
+ "settings": "Color mode (not HSV); Channel target, ID 5; colour R 0 G 255 B 255; Fade In 0.10, Hold 0.20, Fade Out 0.30",
+ "macro": "color_pulse",
+ "params": {
+  "channel": 5,
+  "rgb": [
+   0,
+   255,
+   255
+  ],
+  "fade_in_ms": 100,
+  "hold_ms": 200,
+  "fade_out_ms": 300
+ },
+ "x": 2325.0,
+ "id": 1006,
+ "save": "1,1006,2,2325,3,255,155,1,36,1,51,5,45,0.1,46,0.2,47,0.3,210,1,7,0,8,255,9,255"
+}

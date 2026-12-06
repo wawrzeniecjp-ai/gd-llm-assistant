@@ -1,0 +1,17 @@
+{
+ "name": "color_pulse_group",
+ "settings": "Color mode; Group target, Group ID 7; colour R 255 G 255 B 0; Fade In 0, Hold 0, Fade Out 0.50",
+ "macro": "color_pulse",
+ "params": {
+  "group": 7,
+  "rgb": [
+   255,
+   255,
+   0
+  ],
+  "fade_out_ms": 500
+ },
+ "x": 2535.0,
+ "id": 1006,
+ "save": "1,1006,2,2535,3,255,155,1,36,1,51,7,47,0.5,52,1,210,1,7,255,8,255,9,0"
+}

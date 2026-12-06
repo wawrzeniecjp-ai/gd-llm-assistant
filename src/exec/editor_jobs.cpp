@@ -1208,7 +1208,7 @@ private:
 
 bool isMutatingRequest(std::string_view type) {
     return type == "create_objects" || type == "modify_objects" || type == "delete_objects"
-        || type == "set_save_property";
+        || type == "set_save_property" || type == "create_objects_from_strings";
 }
 
 bool isImplementedRequest(std::string_view type) {
