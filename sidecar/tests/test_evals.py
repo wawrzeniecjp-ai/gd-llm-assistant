@@ -202,3 +202,19 @@ def test_m8_recording_replays_with_its_baseline_result(tmp_path) -> None:
     metrics = report["runs"][0]["metrics"]
     assert metrics["gameplay_unchanged"] and metrics["style_drift"] == 0
     assert metrics["critique_errors"] == 0
+
+
+async def test_an_eval_editor_answers_catalog_searches_like_the_game(tmp_path) -> None:
+    """The eval's fake editor carries the game's catalog, not the two-entry seed (M5 note)."""
+    from test_decorate import _run
+
+    editor = editor_for(load_cases()[0])
+    assert len(editor.catalog) > 4000
+    provider = await _run(editor, tmp_path, [
+        ("search_object_catalog", {"query": "spike"}),
+        ("search_object_catalog", {"query": "ship portal"}),
+    ])
+    spikes, portals = provider.results
+    assert not spikes.get("is_seed_catalog") and spikes.get("source") == "game"
+    assert 8 in {r["id"] for r in spikes["matches"]}
+    assert 13 in {r["id"] for r in portals["matches"]}

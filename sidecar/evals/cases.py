@@ -7,6 +7,7 @@ Cases are TOML (`cases/<id>.toml`), read with the standard library; fixtures are
 
 from __future__ import annotations
 
+import functools
 import json
 import tomllib
 from dataclasses import dataclass, field
@@ -18,6 +19,10 @@ from .fake_editor import FakeEditor
 ROOT = Path(__file__).resolve().parent
 CASES = ROOT / "cases"
 FIXTURES = ROOT / "fixtures" / "levels"
+#: The game's catalog, dumped by scripts/probe_camera_catalog.py; the role table is the
+#: fallback (the same table, without grid sizes).
+CATALOG_JSON = ROOT / "fixtures" / "catalog.json"
+ROLES_JSON = ROOT.parent / "src" / "gd_ai_assistant" / "data" / "roles.json"
 
 
 @dataclass
@@ -68,10 +73,28 @@ def load_fixture(name: str) -> dict[str, Any]:
     return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
 
 
+@functools.lru_cache(maxsize=1)
+def game_catalog() -> dict[int, tuple[str | None, float | None]]:
+    """The game's object table, as `list_object_catalog` answers it in the game.
+
+    From `fixtures/catalog.json` (dumped by `scripts/probe_camera_catalog.py`: frames and
+    grid sizes) when it exists, else from the role table's frames (`roles.json`, dumped
+    from the same table, without grid sizes). Either way the model searches what it
+    would search in the game, not a two-entry seed.
+    """
+    dumped = CATALOG_JSON
+    if dumped.exists():
+        data = json.loads(dumped.read_text(encoding="utf-8"))
+        return {int(i): (frame, size) for i, frame, size in data["entries"]}
+    roles = json.loads(ROLES_JSON.read_text(encoding="utf-8"))
+    return {int(e["id"]): (e.get("frame"), None) for e in roles["entries"]}
+
+
 def editor_for(case: Case) -> FakeEditor:
-    """A fake editor holding the case's fixture, as the user's level."""
+    """A fake editor holding the case's fixture, as the user's level, with the game's
+    object catalog."""
     fixture = load_fixture(case.fixture)
-    editor = FakeEditor(level_name=f"eval {case.id}")
+    editor = FakeEditor(level_name=f"eval {case.id}", catalog=dict(game_catalog()))
     editor.unsupported_requests = set()  # what the server provides per connection
     editor.settings.update(fixture.get("settings") or {})
     for channel, rgb in (fixture.get("colors") or {}).items():

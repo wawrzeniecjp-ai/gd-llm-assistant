@@ -982,5 +982,17 @@
                 }
             }
         }
+    },
+    "camera": {
+        "player_screen_x": {
+            "value": 0.3535,
+            "source": "scripts/probe_camera_catalog.py, 2026-12-06: run_replay view rectangle, 512x320-point window (16:10); the same at 0.5x-4x, after a jump, up a climb and in the ship; 181 of 512 units from the left edge",
+            "confidence": "measured"
+        },
+        "visible_width_units": {
+            "value": 512.0,
+            "source": "scripts/probe_camera_catalog.py, 2026-12-06: run_replay view rectangle, 512x320-point window (16:10); the same at 0.5x-4x, after a jump, up a climb and in the ship; wider on 16:9 (569), narrower on 4:3 (427)",
+            "confidence": "measured"
+        }
     }
 }

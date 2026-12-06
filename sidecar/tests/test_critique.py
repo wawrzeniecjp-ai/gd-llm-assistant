@@ -1,7 +1,7 @@
 """`critique` (LEVEL-DESIGN-SPEC.md 14): every 14.2 code has a fixture that triggers it and
-one that does not (M7's done-when). The two the critique cannot check yet, BLIND_INPUT
-(camera not calibrated) and STYLE_DRIFT (style profiles are M8), are tested to be listed
-in `not_checked`."""
+one that does not (M7's done-when). BLIND_INPUT is checked once the camera constants are
+measured, and listed in `not_checked` until then; STYLE_DRIFT is listed when the plan names
+no style."""
 
 from __future__ import annotations
 
@@ -185,10 +185,50 @@ def test_missing_transition() -> None:
 
 
 def test_blind_input_and_style_drift_say_why_they_are_not_checked() -> None:
-    result = run(SINGLE)
+    import dataclasses
+
+    uncalibrated = dataclasses.replace(load_constants(), camera={})
+    result = run(SINGLE, constants=uncalibrated)
     assert "camera" in result["not_checked"]["BLIND_INPUT"]
     assert "extract_style" in result["not_checked"]["STYLE_DRIFT"]
     assert result["metrics"]["blind_inputs"] is None
+
+
+def test_the_measured_camera_checks_blind_input() -> None:
+    assert load_constants().camera_ahead() == pytest.approx(331, abs=1)
+    result = run(SINGLE)
+    assert "BLIND_INPUT" not in result["not_checked"]
+    assert result["metrics"]["blind_inputs"] == 0
+
+
+def _with_camera(ahead: float):
+    """The constants with a camera that shows `ahead` units in front of the player."""
+    import dataclasses
+
+    from gd_ai_assistant.design.constants import Measured
+
+    width = 600.0
+    return dataclasses.replace(load_constants(), camera={
+        "player_screen_x": Measured(1 - ahead / width, "test", "measured"),
+        "visible_width_units": Measured(width, "test", "measured")})
+
+
+def test_every_press_knows_where_it_lands() -> None:
+    from gd_ai_assistant.design.sim.verify import verify_section
+
+    route = verify_section(SINGLE, RANGE)["route"]
+    assert route and all(r["lands_x"] > r["x"] for r in route)
+    # One jump over a spike on flat ground: about 4.5 blocks.
+    assert 120 < route[0]["lands_x"] - route[0]["x"] < 150
+
+
+def test_blind_input() -> None:
+    """A jump that lands further ahead than the screen shows; the same with a wider view."""
+    narrow = run(SINGLE, constants=_with_camera(100.0))
+    assert "BLIND_INPUT" in codes(narrow) and narrow["metrics"]["blind_inputs"] == 1
+    assert narrow["verdict"] == "needs_fix" and "BLIND_INPUT" not in narrow["not_checked"]
+    wide = run(SINGLE, constants=_with_camera(300.0))
+    assert "BLIND_INPUT" not in codes(wide) and wide["metrics"]["blind_inputs"] == 0
 
 
 def test_markers_are_the_violations_with_a_position() -> None:

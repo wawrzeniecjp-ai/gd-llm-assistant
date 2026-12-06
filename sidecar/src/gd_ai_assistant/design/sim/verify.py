@@ -64,6 +64,43 @@ def _start_state(args: dict[str, Any], x0: float,
     return cube, x0, None
 
 
+def _add_landings(world: World, params: CubeParams, start: Cube, solved: Any,
+                  route: list[dict[str, Any]], x_end: float) -> None:
+    """Each press's `lands_x`: where the player is next grounded, or next presses,
+    whichever comes first (LEVEL-DESIGN-SPEC.md 14.2, what `BLIND_INPUT` judges). Absent
+    when neither happens before the range ends."""
+    if not route:
+        return
+    run = simulate(world, params, input_events(solved.route, solved.releases or None),
+                   max_ticks=(solved.end_tick or 0) + 2, until_x=x_end, start=start,
+                   start_tick=0)
+    ticks, xs, grounded = run.trace["tick"], run.trace["x"], run.trace["grounded"]
+    index = {t: i for i, t in enumerate(ticks)}
+    presses = sorted(item["tick"] for item in route if item.get("action", "press") in
+                     ("press", "hold"))
+    for item in route:
+        t = item["tick"]
+        later = [p for p in presses if p > t]
+        stop = later[0] if later else None
+        i = index.get(t + 1)
+        if i is None:
+            continue
+        airborne = False
+        lands = None
+        while i < len(ticks):
+            if stop is not None and ticks[i] >= stop:
+                lands = xs[i]
+                break
+            if not grounded[i]:
+                airborne = True
+            elif airborne:
+                lands = xs[i]
+                break
+            i += 1
+        if lands is not None:
+            item["lands_x"] = round(lands, 1)
+
+
 def verify(world: World, params: CubeParams, args: dict[str, Any]) -> dict[str, Any]:
     began = time.perf_counter()
     x_range = args.get("x_range")
@@ -109,6 +146,7 @@ def verify(world: World, params: CubeParams, args: dict[str, Any]) -> dict[str, 
         # the caller, and only they are measured; the approach is counted.
         from_x = None if args.get("start_from", "level_start") == "explicit" else x0
         solved, described = describe_forgiving(world, params, cube, solved, x1, from_x)
+        _add_landings(world, params, cube, solved, described.get("route") or [], x1)
         result.update(described)
         judged = judge(described, args.get("difficulty"))
         if judged is not None:

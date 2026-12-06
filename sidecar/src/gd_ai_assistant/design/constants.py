@@ -70,6 +70,17 @@ class PhysicsConstants:
     #: nested groups such as `modes["cube"]["orb_impulse"]["yellow"]`. Empty until
     #: calibration writes them.
     modes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: The gameplay camera (LEVEL-DESIGN-SPEC.md 14.2, `BLIND_INPUT`):
+    #: `player_screen_x` (0-1 across the view) and `visible_width_units`.
+    camera: dict[str, Measured] = field(default_factory=dict)
+
+    def camera_ahead(self) -> float | None:
+        """Level units visible ahead of the player's centre, or None until calibrated."""
+        frac = self.camera.get("player_screen_x")
+        width = self.camera.get("visible_width_units")
+        if not (frac and width and frac.calibrated and width.calibrated):
+            return None
+        return (1.0 - frac.value) * width.value
 
     def mode_value(self, mode: str, *path: str) -> Measured | None:
         """A per-mode constant, or None when it has not been calibrated or listed."""
@@ -97,6 +108,10 @@ class PhysicsConstants:
             modes={
                 mode: _parse_tree(values, where=f"modes.{mode}")
                 for mode, values in (raw.get("modes") or {}).items()
+            },
+            camera={
+                key: Measured.from_json(value, where=f"camera.{key}")
+                for key, value in (raw.get("camera") or {}).items()
             },
         )
 

@@ -213,9 +213,18 @@ def save_pattern(pattern: Pattern, folder: Path) -> Path:
     return path
 
 
+#: Constants that do not change how a pattern plays, left out of its version: measuring the
+#: camera (critique's `BLIND_INPUT`) must not make every seed pattern stale.
+_NOT_PHYSICS = ("camera",)
+
+
 def constants_version(path: Path | None = None) -> str:
-    """A short hash of the constants file a pattern was verified with (10.3)."""
-    data = (path or constants_path()).read_bytes().replace(b"\r\n", b"\n")
+    """A short hash of the physics in the constants file a pattern was verified with (10.3):
+    the file's JSON, keys sorted, without the entries that are not physics."""
+    raw = json.loads((path or constants_path()).read_text(encoding="utf-8"))
+    for key in _NOT_PHYSICS:
+        raw.pop(key, None)
+    data = json.dumps(raw, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(data).hexdigest()[:12]
 
 

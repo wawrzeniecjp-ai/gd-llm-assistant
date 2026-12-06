@@ -10,7 +10,7 @@ and the song. Every code of 14.2 is either checked or listed in `not_checked` wi
   `EMPTY_STRETCH` (when the section's deco is built);
 - from the plan: `MISSING_TRANSITION`;
 - from the style the plan section names: `STYLE_DRIFT` (info);
-- not yet: `BLIND_INPUT` (the camera is not calibrated).
+- from the camera, once calibrated: `BLIND_INPUT` (a press landing off screen).
 
 Limits of v1, also reported: colour triggers are ignored (static colours only, as 14.2
 allows); a colour channel's opacity is not read (the mod reports colour only), so deco is
@@ -295,6 +295,23 @@ def _invisible(model: LevelModel, gameplay: list[LevelObject]
     return out, sorted(set(notes))
 
 
+def _blind(route: list[dict[str, Any]], ahead: float) -> list[dict[str, Any]]:
+    """`BLIND_INPUT`: a press whose landing point is past the right edge of the view at the
+    moment of the press. The view runs `ahead` units in front of the player's centre."""
+    out = []
+    for item in route:
+        lands = item.get("lands_x")
+        x = item.get("x")
+        if lands is None or x is None:
+            continue
+        if lands - x > ahead:
+            out.append(_v("BLIND_INPUT", "error",
+                          f"The press at x={x:g} lands at x={lands:g}, "
+                          f"{lands - x - ahead:.0f} units past the edge of the screen",
+                          x=x))
+    return out
+
+
 def _empty(x0: float, x1: float, route: list[dict[str, Any]], deco: list[LevelObject],
            units_per_second: float) -> tuple[int, list[dict[str, Any]]]:
     marks = sorted([x0, x1, *(float(r["x"]) for r in route if "x" in r),
@@ -398,11 +415,16 @@ def critique(model: LevelModel, args: Mapping[str, Any], *,
     else:
         metrics["empty_stretches"] = None
 
-    metrics["blind_inputs"] = None
-    not_checked = {
-        "BLIND_INPUT": "the camera's view is not calibrated yet (camera.player_screen_x, "
-                       "camera.visible_width_units)",
-    }
+    not_checked: dict[str, str] = {}
+    ahead = constants.camera_ahead()
+    if ahead is None:
+        metrics["blind_inputs"] = None
+        not_checked["BLIND_INPUT"] = ("the camera's view is not calibrated yet "
+                                      "(camera.player_screen_x, camera.visible_width_units)")
+    else:
+        found = _blind(route, ahead)
+        metrics["blind_inputs"] = len(found)
+        violations += found
     if style:
         found = _style_drift([o for o in inside if o.role is Role.SOLID], style)
         metrics["style_drift"] = len(found)

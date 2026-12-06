@@ -1353,6 +1353,122 @@ Slopes need a separate collision response and their own probes. Platformer mode 
 horizontal motion an input. Moving solids need the trigger timeline. All three get their own
 amendment to this spec. Until then they are `unverifiable` (P4).
 
+Moving objects are the first of the three: §6.12, milestone M11.
+
+## 6.12 Moving objects (M11, DRAFT 2026-12-06)
+
+**Status: proposed, for review.** Nothing here is built. Every claim about the game below
+is an assumption until its probe (6.12.6) confirms it; where a probe disagrees, the probe
+wins and this section is amended.
+
+### 6.12.1 Why it is tractable
+
+In every auto-scrolling mode the player's x is a function of the tick alone: `dx_per_tick`
+is constant per speed, and speed portals sit at fixed x (6.2). Inputs change y, never x.
+So **an x-activated trigger fires at a tick known before the search starts**, the same on
+every branch, and every moved object's position is a fixed function of the tick. The world
+becomes time-dependent, but not input-dependent: the solver's search is unchanged, it just
+asks the world "what is near x at tick t". Triggers whose firing depends on inputs
+(touch-triggered, or activated by an orb or a collision) break this and stay unverifiable.
+
+### 6.12.2 Scope v1
+
+Simulated:
+
+- **Move** triggers on a group: `moveOffsetX/Y`, duration, all 19 easings with their rate
+  (12.6, `effects.EASINGS`). Several moves on one group add up.
+- **Toggle** triggers: a group switched off has no collision and no hazard; on again, it has.
+- **Alpha** triggers: opacity only, if P-M6 confirms that opacity does not change collision
+  (the expected result). `INVISIBLE_GAMEPLAY` (14.2) then uses the simulated opacity.
+- **Spawn** triggers with a delay, when the spawn trigger itself is x-activated: they add a
+  fixed delay to a fixed tick, so the chain stays input-independent.
+
+Still unverifiable (each with its own `reason`):
+
+- touch-triggered or spawn-chained-from-touch triggers, and anything activated by an orb,
+  a collision or an item counter;
+- rotate, scale, follow, follow-player-Y, and move with `lockToPlayerX/Y`, `targetMode`
+  (move to a group) or `silent`;
+- a moving **solid the player stands on or is pushed by**, unless P-M4/P-M5 confirm the
+  carry rule below;
+- trigger timing in platformer mode (6.11).
+
+### 6.12.3 The trigger timeline
+
+`sim/motion.py` (new) builds, from the level model and the timeline (8.1):
+
+1. Each supported trigger's fire tick: the tick the player crosses its x, using the
+   activation point P-M1 measures (assumed: the player's centre reaching the trigger's x;
+   one tick of latency is possible and is measured, not guessed).
+2. Per group, a list of segments `(start_tick, end_tick, dx, dy, easing, rate)`, plus
+   toggle and opacity events.
+3. `offset(group, tick)` = the sum over its segments of `(dx, dy) × ease(progress)`,
+   progress clamped to [0, 1]. Easing formulas are written to match P-M2's traces, not
+   copied from elsewhere; the table of curves is golden data like the physics constants.
+
+### 6.12.4 The world, time-dependent
+
+- `World` keeps static bodies exactly as now. A body whose groups have any segment or
+  toggle becomes a **dynamic body**: its base box plus its group offsets at a tick, and its
+  enabled state at a tick. An object in several moved groups moves by the sum.
+- `near(x1, x2, tick)` returns static bodies as now, plus dynamic bodies whose box *at that
+  tick* overlaps; dynamic bodies are indexed by the x-range they sweep over their whole
+  motion, so the broad phase stays a bisect.
+- `obstacle_between` (the solver's press heuristic) treats a dynamic body as present over
+  its whole swept range: conservative, it only costs search time.
+- **Carrying** (if confirmed by P-M4): a player grounded on a solid moving vertically moves
+  with it that tick, before its own vertical update; horizontal motion of a platform does
+  not move the player (auto-scroll x is fixed). A solid moving *into* the player is treated
+  like the player moving into it (P-M5): a side or underside contact kills, as now.
+- Order within a tick (P-M8 decides): assumed motion first, then the player's tick (6.5).
+
+### 6.12.5 Results and tools
+
+- `verify_section` and `critique` need no new parameters. Their `unverifiable` list
+  shrinks; routes and windows account for motion. A route's `notes` say when it relies on
+  a moving object ("lands on group 4 while it moves up").
+- `render_schematic` draws each dynamic body at its position when the player is nearest it,
+  with a faint box at its start and end and an arrow between (the deco-free view should
+  still show what moves).
+- `add_effect` stops reporting spans the simulator now covers, and says "verified with the
+  motion" in their place.
+- `INVISIBLE_GAMEPLAY` uses the simulated toggle and opacity state at the tick the player
+  is nearest, instead of the static check.
+- Knowledge: `guide-effects` and `guide-verification` updated; a new `moving-gameplay`
+  design entry (telegraphing a moving hazard, fair timing for moving platforms).
+
+### 6.12.6 Probes (one in-game session, `scripts/probe_motion.py`)
+
+The mod's `run_replay` gains `track: [uid, ...]` (up to 32): each sample then also
+records those objects' level x, y and whether they are enabled (`tracked: {uid: {x, y,
+on}}`). Each probe builds its objects in a transaction and reverts it, as calibrate.py does.
+
+| Probe | Question | Setup |
+| --- | --- | --- |
+| P-M1 | On which tick does an x-activated move start, relative to the player's x? | Move trigger at several x offsets from a tracked block, 1x and 3x |
+| P-M2 | The curve of each easing at rate 1, 2 and 3 | One 1 s move of 3 cells per easing and rate, block tracked |
+| P-M3 | Do two moves on one group add? | Overlapping moves, different easings |
+| P-M4 | Is a grounded player carried by a platform moving up or down? Pushed by one moving sideways? | Platform under the run, moved up 2 cells, then down, then sideways |
+| P-M5 | A block or spike moving into the player: kill, push, or nothing? | Block moving down onto the cube; spike moving across its path |
+| P-M6 | Does opacity 0 (alpha trigger) remove collision? Does toggle off? | Alpha 0 and toggle-off on a wall in the path, with and without a jump |
+| P-M7 | Spawn with delay: exact extra ticks | Spawn trigger with delays 0.1, 0.5, 1 s firing a move |
+| P-M8 | Order within a tick | A block moving up onto a cube's landing at the landing tick |
+
+Golden traces: every probe's run becomes a golden trace (6.10) with the tracked objects in
+it; the simulator must reproduce the player's trace and the tracked positions within the
+existing tolerances.
+
+### 6.12.7 Done when
+
+- P-M1 to P-M8 recorded, each assumption above confirmed or the section amended;
+- golden traces for every probe match;
+- 15 hand-built sections with moving gameplay (moving platforms, toggled walls, a spike
+  that slides in, a door that opens on the beat), built by the user, classified correctly
+  (as M2 did with 20 static ones);
+- solver performance within 6.8.4 on a section with 50 moving objects;
+- an eval case, "a moving-platform section on the beat", passing hard checks in 2 of 3
+  seeds.
+
 ---
 
 # 7. In-game replay and calibration
@@ -2290,6 +2406,18 @@ visible width at gameplay zoom comes from calibration (`camera.player_screen_x`,
 `camera.visible_width_units`), measured in replay by S-L3. Until they are measured this check
 reports `UNVERIFIABLE`.
 
+**Measured (2026-12-06, `scripts/probe_camera_catalog.py`):** `run_replay` samples now carry
+the view rectangle (`view_x1..view_y2`) and the result the window size in points.
+- **Horizontally:** the player sits 181 units from the left edge, 0.3535 of a 512-unit
+  view in a 512 x 320-point (16:10) window. That leaves 331 units, about 11 blocks, ahead.
+  It is the same at every speed from 0.5x to 4x, after a jump, up a climb and in the
+  ship.
+- **Vertically:** the view is 320 units high. On flat ground it shows y -90 to 230. It
+  follows the player up a climb, and in the ship it holds the portal's band (-10 to 310).
+- **Window shape:** the width depends on the window's aspect, since the height is always
+  320 points (569 units at 16:9, 427 at 4:3). The check uses the measured 16:10 width.
+  This is narrower than 16:9, the common case.
+
 ## 14.4 As built (M7, 2026-11-28)
 
 `design/critique.py` is pure: the snapshot, the plan section, the colour channels and the
@@ -2332,11 +2460,14 @@ and why.
   between inputs and deco objects.
 - **`MISSING_TRANSITION`:** the plan section's mode, speed, gravity or mini against the
   state the level reaches the section in (verified from the level start).
-- **Not checked:** `BLIND_INPUT` (the camera's view is not calibrated) and `STYLE_DRIFT`
-  (style profiles are M8).
+- **`BLIND_INPUT`** (since 2026-12-06): each route press carries `lands_x`, where the
+  player is next grounded or next presses. The check raises an error when that point is
+  more than `(1 - player_screen_x) * visible_width_units` (331 units) past the press.
+  Without calibrated camera constants it is listed in `not_checked` instead.
+- **Not checked:** `STYLE_DRIFT` (style profiles are M8).
 
 `tests/test_critique.py` has a fixture that triggers each code and one that does not, and
-tests the two unchecked codes for their `not_checked` entries.
+tests the unchecked codes for their `not_checked` entries.
 
 **Follow-up:** make the mod report a colour channel's opacity, so `OCCLUDED_HAZARD` and
 `INVISIBLE_GAMEPLAY` can use it.
@@ -2828,6 +2959,13 @@ the game (§12.6).
 
 **M10 is done (2026-12-06):** the core prompt is about 1.5k tokens, the knowledge base has
 20 entries, and the M3 cases pass every hard assertion with fewer tokens (§16.3).
+
+## M11 — Moving objects (DRAFT, 2026-12-06)
+
+- Mod: `run_replay.track`. Sidecar: `sim/motion.py`, a time-dependent `World`, schematic
+  motion overlay, `INVISIBLE_GAMEPLAY` from simulated state, `probe_motion.py`, a
+  `moving-gameplay` knowledge entry.
+- **Done when:** as §6.12.7.
 
 ---
 

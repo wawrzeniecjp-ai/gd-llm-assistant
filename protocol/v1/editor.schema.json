@@ -453,6 +453,10 @@
                         "y": { "type": "array", "items": { "type": "number" } },
                         "vy": { "type": "array", "items": { "type": "number" } },
                         "speed": { "type": "array", "items": { "type": "number" } },
+                        "view_x1": { "type": "array", "items": { "type": "number" }, "description": "Left edge of the level on screen, level units." },
+                        "view_x2": { "type": "array", "items": { "type": "number" } },
+                        "view_y1": { "type": "array", "items": { "type": "number" }, "description": "Bottom edge of the level on screen, level units." },
+                        "view_y2": { "type": "array", "items": { "type": "number" } },
                         "grounded": { "type": "array", "items": { "type": "integer" } },
                         "gravity": { "type": "array", "items": { "type": "integer" } },
                         "mini": { "type": "array", "items": { "type": "integer" } },
@@ -460,6 +464,11 @@
                     }
                 },
                 "trace_truncated": { "type": "boolean" },
+                "screen": {
+                    "type": "object",
+                    "description": "The game window in points (the view's width in level units depends on its aspect ratio).",
+                    "properties": { "w": { "type": "number" }, "h": { "type": "number" } }
+                },
                 "tick_rate_observed": { "type": "number" },
                 "time_scale": { "type": "number" },
                 "start": {

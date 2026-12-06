@@ -50,6 +50,9 @@ struct ScriptedInput {
 struct Trace {
     std::vector<int> tick;
     std::vector<double> x, y, vy, speed;
+    /// The rectangle of the level on screen, in level units (LEVEL-DESIGN-SPEC.md 14.2,
+    /// `BLIND_INPUT`): the screen's corners taken into the object layer's space.
+    std::vector<double> viewX1, viewX2, viewY1, viewY2;
     std::vector<int> grounded, gravity, mini;
     std::vector<std::string> mode;
 
@@ -72,6 +75,10 @@ struct Trace {
         out["y"] = doubles(y);
         out["vy"] = doubles(vy);
         out["speed"] = doubles(speed);
+        out["view_x1"] = doubles(viewX1);
+        out["view_x2"] = doubles(viewX2);
+        out["view_y1"] = doubles(viewY1);
+        out["view_y2"] = doubles(viewY2);
         out["grounded"] = ints(grounded);
         out["gravity"] = ints(gravity);
         out["mini"] = ints(mini);
@@ -180,6 +187,19 @@ struct Replay {
         trace.y.push_back(editor::cocosYToLevel(real.y));
         trace.vy.push_back(p->m_yVelocity);
         trace.speed.push_back(p->m_playerSpeed);
+        // Not the camera fields: converting the screen's corners through the object
+        // layer's own transform gives what is on screen whatever the camera code did
+        // (offsets, zoom, easing) to get there.
+        auto const win = cocos2d::CCDirector::sharedDirector()->getWinSize();
+        auto* objects = layer->m_objectLayer;
+        auto const lo = objects ? objects->convertToNodeSpace({0.f, 0.f})
+                                : cocos2d::CCPoint{0.f, 0.f};
+        auto const hi = objects ? objects->convertToNodeSpace({win.width, win.height})
+                                : cocos2d::CCPoint{0.f, 0.f};
+        trace.viewX1.push_back(std::min(lo.x, hi.x));
+        trace.viewX2.push_back(std::max(lo.x, hi.x));
+        trace.viewY1.push_back(editor::cocosYToLevel(std::min(lo.y, hi.y)));
+        trace.viewY2.push_back(editor::cocosYToLevel(std::max(lo.y, hi.y)));
         trace.grounded.push_back(p->m_isOnGround ? 1 : 0);
         trace.gravity.push_back(p->m_isUpsideDown ? -1 : 1);
         trace.mini.push_back(p->m_vehicleSize < 1.0f ? 1 : 0);
@@ -583,6 +603,13 @@ public:
         result["death"] = replay.death;
         result["trace"] = replay.trace.toJson();
         result["trace_truncated"] = replay.traceTruncated;
+        {
+            auto const win = cocos2d::CCDirector::sharedDirector()->getWinSize();
+            auto screen = matjson::Value::object();
+            screen["w"] = win.width;
+            screen["h"] = win.height;
+            result["screen"] = screen;
+        }
         auto const tickSeconds = replay.lastTickAt - replay.firstTickAt;
         result["tick_rate_observed"] = tickSeconds > 0 && replay.ticks > 1
             ? (replay.ticks - 1) / tickSeconds : 0.0;

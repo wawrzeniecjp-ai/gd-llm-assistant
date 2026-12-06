@@ -120,7 +120,7 @@ class FakeEditor:
         self,
         *,
         describe: dict[int, dict[str, Any]] | None = None,
-        catalog: dict[int, str | None] | None = None,
+        catalog: dict[int, str | None | tuple[str | None, float | None]] | None = None,
         unsupported: set[str] | None = None,
         level_name: str = "Fake level",
     ) -> None:
@@ -135,7 +135,7 @@ class FakeEditor:
         self.music: dict[str, Any] = {}
         #: `describe_object_types` answers, keyed by id; from a roles fixture.
         self.describe = dict(describe or {})
-        #: id -> frame, for `list_object_catalog`.
+        #: id -> frame, or (frame, grid_size), for `list_object_catalog`.
         self.catalog = dict(catalog or {})
         #: Request types this fake pretends not to implement (an older mod).
         self.unsupported = set(unsupported or ())
@@ -425,9 +425,12 @@ class FakeEditor:
         entries: list[dict[str, Any]] = []
         for object_id in page:
             entry: dict[str, Any] = {"id": object_id}
-            frame = self.catalog[object_id]
+            value = self.catalog[object_id]
+            frame, grid_size = value if isinstance(value, tuple) else (value, None)
             if frame:
                 entry["frame"] = frame
+            if grid_size:
+                entry["grid_size"] = grid_size
             entries.append(entry)
         nxt = offset + limit
         next_offset = nxt if nxt < len(ids) else None
