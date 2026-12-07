@@ -108,6 +108,10 @@ Notes:
   35 rounds of building and re-checking.
 - `explain-green-orb`: it said the green orb cannot be checked, did not guess, and
   changed nothing.
+  Retired 2026-12-07: P24 simulates the green orb, so the case asked about something no
+  longer unverifiable. Its case, fixture and recording are removed (in git history);
+  `explain-teleport-orb` replaces it (same layout, the teleport orb), with no baseline
+  yet.
 
 # M6 baseline: patterns (openai_compatible deepseek-flash)
 

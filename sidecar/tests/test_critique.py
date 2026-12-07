@@ -58,8 +58,8 @@ def test_impossible() -> None:
 
 
 def test_unverifiable() -> None:
-    green = level(obj(1, 1022, 345, 45))
-    result = run(green)
+    teleport = level(obj(1, 3027, 345, 45))
+    result = run(teleport)
     assert "UNVERIFIABLE" in codes(result) and result["verdict"] == "unverifiable"
     assert run(SINGLE)["verdict"] == "ok"
 

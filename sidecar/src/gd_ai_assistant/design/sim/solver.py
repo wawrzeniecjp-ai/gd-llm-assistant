@@ -9,7 +9,9 @@ choice when an input would do something:
 - the ship and the wave: any tick, start holding or let go; a hold lasts until a later
   decision releases it;
 - the robot: on the ground, a press held for one of `ROBOT_HOLDS` ticks (its jump grows
-  with the hold, P19); touching an orb, a tap.
+  with the hold, P19); touching an orb, a tap;
+- any mode touching a dash orb: a press held for one of `DASH_HOLDS` ticks (the dash
+  lasts as long as the press, P24).
 
 Between decision points the state advances deterministically. A route is its press
 ticks and, for each, the tick it is released (a tap: the next one).
@@ -26,7 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from .cube import HALF, Cube, CubeParams, Death, advance, simulate
+from .cube import DASH_COLORS, HALF, Cube, CubeParams, Death, advance, simulate
 from .world import World
 
 DEFAULT_BEAM = 2000
@@ -44,6 +46,9 @@ AIR_TAP_MODES = frozenset({"ufo", "swing"})
 #: 5-10 units from a tap (18.75) to the highest (103); windows then measure each press
 #: and release in single ticks.
 ROBOT_HOLDS = (1, 4, 8, 12, 16, 20, 25, 30, 36, 42, 50, 58, 68)
+#: How long the search holds a press that fires a dash orb: the dash lasts as long as
+#: the press, plus one move (P24 B), so these are the dash's lengths in ticks.
+DASH_HOLDS = (1, 4, 8, 12, 16, 24, 32, 40, 50, 60, 75, 90, 110, 130, 160)
 #: In the air modes, decisions every this many ticks in the coarse and the full pass.
 FLIGHT_STRIDE = {"coarse": 8, "full": 2}
 #: Flying states closer than this (y, vy) count as one in the search (the cube's own key
@@ -421,6 +426,10 @@ def _decide(world: World, p: CubeParams, branch: Branch, pre: Cube, idle: Cube, 
         return []
     if hold:
         return [Branch(pre, (*branch.presses, t), branch.releases, None)]
+    if idle.touching_orbs and (idle.touching_orbs[0].variant or "") in DASH_COLORS:
+        return [Branch(pre.copy() if i else pre, (*branch.presses, t),
+                       (*branch.releases, t + hold_for), t + hold_for)
+                for i, hold_for in enumerate(DASH_HOLDS)]
     if idle.mode == "robot" and idle.grounded and not idle.touching_orbs:
         # The release is fixed now, so the branch is a tap with a length: nothing else
         # is decided until it lets go.

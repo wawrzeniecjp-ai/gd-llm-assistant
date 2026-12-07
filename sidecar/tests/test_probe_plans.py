@@ -265,3 +265,53 @@ def test_p23_runs_end_to_end_against_a_fake_game(tmp_path, monkeypatch) -> None:
     asyncio.run(calibrate.probe_swing(calibrate.Runner(game), out))
     assert game.replays == len(calibrate.p23_plan()) == len(out["P23_swing"])
     assert (tmp_path / "fixtures" / "cal_swing.json").exists()
+
+
+def test_p24_remaining_orbs_plan_is_sound() -> None:
+    plan = calibrate.p24_plan()
+    labels = [label for label, *_ in plan]
+    assert len(labels) == len(set(labels))
+    assert 80 <= len(plan) <= 120
+    assert {meta["part"] for *_, meta in plan} == set("ABCDEFG")
+    measured = set(calibrate.P24_ORBS.values()) | set(calibrate.P24_PADS.values())
+    for label, objects, inputs, max_ticks, meta in plan:
+        assert all(o["x"] < calibrate.CLEAR_X for o in objects), label
+        assert sum(o["id"] in measured for o in objects) == 1, label
+        ticks = [i["tick"] for i in inputs]
+        assert ticks == sorted(ticks) and all(0 < t < max_ticks for t in ticks), label
+        if "touch" in meta and "press_tick" in meta:
+            assert meta["touch"][0] <= meta["press_tick"] <= meta["touch"][1], label
+    # Every mode meets every new orb and pad (the spider's own are P21's).
+    seen = {(m["mode"], m["color"], m["part"]) for *_, m in plan}
+    for mode in calibrate.P24_MODES:
+        for color in ("red", "green", "black"):
+            assert (mode, color, "A") in seen
+        assert (mode, "dash", "B") in seen and (mode, "red", "C") in seen
+        assert ((mode, "spider", "A") in seen) == (mode != "spider")
+
+
+def test_p24_presses_reach_the_orb_in_every_mode() -> None:
+    """Without the orb, the simulator's player is alive, in its mode and on its floor
+    (on the roof, upside down) when the press comes."""
+    measured = set(calibrate.P24_ORBS.values()) | set(calibrate.P24_PADS.values())
+    for label, objects, _inputs, _max, meta in calibrate.p24_plan():
+        # The red orb's runs in every mode, and the upside-down ones: the rest share them.
+        if not (meta["part"] == "G" or (meta["part"] == "A" and meta["color"] == "red")):
+            continue
+        rest = [o for o in objects if o["id"] not in measured]
+        run = calibrate._sim_run(rest, [], max_ticks=meta["press_tick"])
+        assert run.outcome == "max_ticks" and not run.final.unverifiable, label
+        assert run.final.mode == meta["mode"], label
+        assert abs(run.final.y - (195.0 if meta.get("flipped") else 15.0)) <= 5, label
+
+
+def test_p24_runs_end_to_end_against_a_fake_game(tmp_path, monkeypatch) -> None:
+    import asyncio
+
+    monkeypatch.setattr(calibrate, "FIXTURES", tmp_path / "fixtures")
+    monkeypatch.setattr(calibrate, "RAW", tmp_path / "raw")
+    game = _FakeGame()
+    out: dict = {}
+    asyncio.run(calibrate.probe_remaining_orbs(calibrate.Runner(game), out))
+    assert game.replays == len(calibrate.p24_plan()) == len(out["P24_orbs"])
+    assert (tmp_path / "fixtures" / "cal_remaining_orbs.json").exists()

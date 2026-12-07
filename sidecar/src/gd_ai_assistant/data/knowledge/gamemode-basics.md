@@ -5,6 +5,7 @@ tags: [gamemode, physics, design]
 sources:
   - "Speeds measured in the game (scripts/calibrate.py P1/P8, 2026-11-07)"
   - "Mode behaviour and the cube jump as simulated with the calibrated physics (LEVEL-DESIGN-SPEC.md 6.10.1, 6.10.2)"
+  - "Orbs and pads measured in the game (scripts/calibrate.py P6/P7/P16/P24, to 2026-12-07)"
   - "General Geometry Dash design practice, summarised in our own words"
 ---
 Each mode is a different control scheme; the same obstacle plays differently in each.
@@ -42,3 +43,20 @@ corridor needs: ship and wave corridors can be narrower but feel tighter.
 
 The gravity portal turns the player upside down: the ceiling becomes the floor. Use it to
 reuse a pattern flipped, and give the player a moment to read the change.
+
+## Orbs and pads
+
+An orb fires when pressed while touching it, a pad on touch. In the cube at 1x:
+- **Yellow** a jump (orb) or a big launch (pad); **pink** a smaller one.
+- **Red** a stronger one: the orb about 1.4 x yellow, the pad 20 against yellow's 16.
+  In the ship, ufo and swing it even passes their usual top speed for a moment.
+- **Blue** flips gravity and sends the player gently to the new floor.
+- **Green** flips gravity and jumps away from the new floor; fired in the air it
+  reverses the jump. Upside down, falling onto the ground kills.
+- **Black** slams the player towards the floor at full falling speed.
+- **Dash** orbs (green, and pink which also flips gravity) carry the player in a straight
+  line, gravity off, for as long as the press is held: the hold length is the design.
+- **Spider** orbs and pads teleport the player to the surface opposite in any mode.
+
+Each mode takes its own strengths (a ball's red orb is weaker than a cube's); the
+simulator knows them.

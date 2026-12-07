@@ -634,6 +634,7 @@ Result:
 | Sim-1 (M2) | cube | all five speeds, normal gravity, normal size, solids, hazards, yellow/pink orbs, yellow/pink pads, speed portals |
 | Sim-2 (M5) | + ship, ball, ufo, wave | gravity portals and blue orb/pad, mini, all orbs except teleport/spider/dash |
 | Sim-3 (M5) | + robot, spider, swing | spider orb/pad, dash orbs, green orb, black orb, red orb/pad |
+| P24 (2026-12-07) | all | red orb and pad, green, black and dash orbs, spider orbs and pads in every mode (§6.10.3) |
 | Later | — | slopes, dual, mirror (visual only, no physics impact — can be treated as no-op once confirmed), teleport, moving objects (triggers), platformer |
 
 Anything outside the current phase that appears inside a verified span makes that span
@@ -1319,7 +1320,9 @@ with no further change (1403 in all). Every game mode is now simulated.
 With the swing, every mode in Sim-2 and Sim-3 has golden traces. What stays unverifiable
 is listed by `verify_section`: a mini cube's or robot's orbs, a mini cube squeezed under
 a low block, a flying player meeting a block from below between the push and kill
-depths, and the green, black, red, dash and teleport orbs.
+depths, and the green, black, red, dash and teleport orbs. (Since P24, 2026-12-07, only
+the teleport orb, angled dash orbs, a mini robot's orbs and a green orb fired on a block
+remain of those orbs: §6.10.3.)
 
 **Sim-3 mode evals (2026-11-27, not run yet).** Four cases, as the Sim-2 ones:
 - `robot-steps`: steps of one, two and three blocks, so the jumps need different holds
@@ -1347,6 +1350,77 @@ assertion with deepseek-flash.
 **M5 is done:** every mode has golden traces (1403), the Sim-2 and Sim-3 mode evals have
 baselines, and the difficulty bands are data (§14.3).
 
+## 6.10.3 The remaining orbs (from 2026-12-07)
+
+**Scope:** the red orb and pad, the green and black orbs, both dash orbs, and the
+spider's orb and pad outside the spider, in every mode. Two orbs stay out:
+- the teleport orb, which needs a target group (with moving objects, §6.12);
+- the custom orb (1594), which only fires triggers.
+
+**P24 (`scripts/calibrate.py P24`, 96 runs, about 7 min):** an exploration probe, as
+P19-P23 were. It fits nothing; the traces are read offline. Parts:
+- **A:** red, green, black and spider orbs on the floor, pressed mid-touch, in all 8 modes.
+- **B:** the green and pink dash orbs held 10 and 60 ticks, in all 8 modes; the cube's
+  dash orb also rotated -45 and 45 degrees.
+- **C:** red and spider pads, no input, in all 8 modes.
+- **D:** the cube pressing in the air, into an orb two rows up.
+- **E and F:** the red orb and pad at the other speeds, and mini.
+- **G:** the cube upside down under a roof, green and black orbs.
+
+**Measured (P24, 2026-12-07; values in `physics_constants.json`, by mode):**
+
+| Mode | Red orb | Red pad | Green orb | Black orb |
+| --- | --- | --- | --- | --- |
+| cube | 15.428 | 20 | 11.18 | 15 |
+| ship | 11.18 | 10.08 | 7.826 | 14 |
+| ufo | 11.404 | 9.6 | 11.18 | 11.2 |
+| ball | 10.487 | 12 | 7.826 | 15 |
+| robot | 14.31 | 20 | 11.18 | 15 |
+| spider | 10.487 | 12 | 7.826 | 16.5 |
+| swing | 9.257 | 12 | 6.708 | 14 |
+
+- **Red:** a push like yellow's. The cube's orb is 1.38 x its yellow at every speed
+  (14.656 at 0.5x, 15.76 at 2x); the pad is 20 at every speed; mini 0.8 x.
+  - The ship, ufo and swing go past their speed cap after one. Yellow's 11.18 is cut to
+    8 on the next move; red's decays from 11.18. Above the cap the ship slows as if
+    released, held or not (the first tick decays 0.069, not 0.103: within tolerance).
+- **Green:** gravity flips, then the mode's value against the new gravity.
+  - On the ground it pushes into the floor and stays there.
+  - Fired standing on a block (G, upside down on a roof), the game pushed the cube four
+    ticks into the block and back out. Not simulated: unverifiable.
+- **Black:** the mode's value towards the floor (the cube's and robot's 15 is the fall
+  cap).
+  - Fired on the ground, the cube jumps on the next move and the spider teleports, with
+    the press still held. The robot does nothing.
+- **Dash:** y and vy hold, with no gravity, from the press until one move after the
+  release, in every mode. The pink dash flips gravity first.
+  - In the swing, its own flip still comes on the next move.
+  - Only the flat dash is measured. The rotated runs were sent with `rotation` outside
+    `properties`, so create_objects ignored it. They are dropped from the fixture, and
+    an angled or flipped dash orb is unverifiable.
+- **Spider orb and pad:** in every mode, the spider's teleport to the surface opposite
+  (vy 1, gravity flipped). The orb takes the press with it: the wave climbed upside down
+  on the next move, as if released.
+  - The wave arrives with its small box against the surface and dies on the next tick.
+  - With nothing overhead outside a band, the result is unverifiable.
+- **Upside down, falling onto the ground kills** a ground mode (D: a green orb fired in
+  the air). Starting on it does not (A).
+- **The cube's orbs fire on the ground:** a press inside an orb fires the orb, not the
+  jump, as the robot's (P19 E).
+- **The mini cube's orbs** are 0.8 x the cube's (the red orb 12.343), as its jump; they
+  were unverifiable before. A mini robot's stay so.
+
+**Solver:** touching a dash orb branches over hold lengths (`DASH_HOLDS`, 1 to 160
+ticks), as the robot's jump does. A six-spike pit after a dash orb solves with a
+110-tick dash.
+
+**Tests:** the golden traces (`cal_remaining_orbs.json`, 94 runs) match within the 6.10
+tolerances, as all 1403 earlier ones still do. `tests/test_sim_orbs.py` names each rule.
+
+**Evals:** `explain-green-orb` is retired: its case, fixture and recording are removed
+(in git history). `explain-teleport-orb` replaces it, with the same layout and the
+teleport orb, which stays unsimulated. Its baseline needs a live run.
+
 ## 6.11 Deferred: slopes, platformer, moving objects
 
 Slopes need a separate collision response and their own probes. Platformer mode makes
@@ -1357,9 +1431,15 @@ Moving objects are the first of the three: §6.12, milestone M11.
 
 ## 6.12 Moving objects (M11, DRAFT 2026-12-06)
 
-**Status: proposed, for review.** Nothing here is built. Every claim about the game below
-is an assumption until its probe (6.12.6) confirms it; where a probe disagrees, the probe
-wins and this section is amended.
+**Status: proposed; scope agreed 2026-12-06.** Nothing here is built. Every claim about the
+game below is an assumption until its probe (6.12.6) confirms it; where a probe disagrees,
+the probe wins and this section is amended.
+
+**Decisions (2026-12-06, owner):**
+- Moving platforms the player stands on are in v1. The carry rule (6.12.4) is built from
+  what P-M4, P-M5, P-M8 and P-M9 measure. Only a case the probes show cannot be reproduced
+  tick for tick stays unverifiable, with its own `reason`.
+- Validation uses 15 hand-built sections (6.12.7).
 
 ### 6.12.1 Why it is tractable
 
@@ -1389,8 +1469,9 @@ Still unverifiable (each with its own `reason`):
   a collision or an item counter;
 - rotate, scale, follow, follow-player-Y, and move with `lockToPlayerX/Y`, `targetMode`
   (move to a group) or `silent`;
-- a moving **solid the player stands on or is pushed by**, unless P-M4/P-M5 confirm the
-  carry rule below;
+- a carry case the probes show cannot be reproduced tick for tick (6.12.4), for example
+  if a platform moving down faster than the player falls turns out to depend on frame
+  timing;
 - trigger timing in platformer mode (6.11).
 
 ### 6.12.3 The trigger timeline
@@ -1416,10 +1497,17 @@ Still unverifiable (each with its own `reason`):
   motion, so the broad phase stays a bisect.
 - `obstacle_between` (the solver's press heuristic) treats a dynamic body as present over
   its whole swept range: conservative, it only costs search time.
-- **Carrying** (if confirmed by P-M4): a player grounded on a solid moving vertically moves
-  with it that tick, before its own vertical update; horizontal motion of a platform does
-  not move the player (auto-scroll x is fixed). A solid moving *into* the player is treated
-  like the player moving into it (P-M5): a side or underside contact kills, as now.
+- **Carrying** (in v1; the details are what P-M4 and P-M9 measure). The assumed rule:
+  - A player grounded on a solid moving vertically moves with it that tick, before its
+    own vertical update.
+  - Horizontal motion of a platform does not move the player, since auto-scroll fixes x.
+    The player can walk off its edge.
+  - A platform moving down faster than the player falls leaves the player airborne.
+  - A jump from a rising platform starts with the jump velocity alone, unless P-M9 shows
+    it inherits the platform's.
+- **Moving into the player:** a solid that moves into the player counts as the player
+  moving into it (P-M5), so a side or underside contact kills, as now. A rising platform
+  meeting a falling player is a landing.
 - Order within a tick (P-M8 decides): assumed motion first, then the player's tick (6.5).
 
 ### 6.12.5 Results and tools
@@ -1453,6 +1541,7 @@ on}}`). Each probe builds its objects in a transaction and reverts it, as calibr
 | P-M6 | Does opacity 0 (alpha trigger) remove collision? Does toggle off? | Alpha 0 and toggle-off on a wall in the path, with and without a jump |
 | P-M7 | Spawn with delay: exact extra ticks | Spawn trigger with delays 0.1, 0.5, 1 s firing a move |
 | P-M8 | Order within a tick | A block moving up onto a cube's landing at the landing tick |
+| P-M9 | Riding: a platform moving down fast (does the cube stay on it?), a jump from a rising platform (inherited velocity?), walking off a platform's moving edge | Platform under the run moved down 3 cells in 0.1 s and in 1 s; a press while it rises; a sideways move under the cube |
 
 Golden traces: every probe's run becomes a golden trace (6.10) with the tracked objects in
 it; the simulator must reproduce the player's trace and the tracked positions within the
@@ -1460,11 +1549,12 @@ existing tolerances.
 
 ### 6.12.7 Done when
 
-- P-M1 to P-M8 recorded, each assumption above confirmed or the section amended;
+- P-M1 to P-M9 recorded, each assumption above confirmed or the section amended;
 - golden traces for every probe match;
-- 15 hand-built sections with moving gameplay (moving platforms, toggled walls, a spike
-  that slides in, a door that opens on the beat), built by the user, classified correctly
-  (as M2 did with 20 static ones);
+- 15 hand-built sections with moving gameplay, built by the user and classified
+  correctly (as M2 did with 20 static ones). At least 5 have the player riding a
+  platform, up and down. The rest cover toggled walls, a spike that slides in and a door
+  that opens on the beat;
 - solver performance within 6.8.4 on a section with 50 moving objects;
 - an eval case, "a moving-platform section on the beat", passing hard checks in 2 of 3
   seeds.

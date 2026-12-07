@@ -79,6 +79,25 @@ BAND_GRID = 30.0
 LEVEL_TOP = 1504.5
 
 
+#: Orb colours beyond yellow and pink, measured per mode by P24 (2026-12-07); a mode
+#: without one is unverifiable when it meets it.
+EXTRA_ORBS = ("red", "green", "black")
+EXTRA_PADS = ("red",)
+#: Dash orbs: a straight line while the press is held (P24 B). The gravity dash flips
+#: gravity first.
+DASH_COLORS = frozenset({"dash", "gravity_dash"})
+
+
+def _extras(get, kind: str, colors: Iterable[str]) -> dict[str, float]:
+    """The colours of `kind` that are measured: `get(kind, color)` -> value or None."""
+    out = {}
+    for color in colors:
+        value = get(kind, color)
+        if value is not None:
+            out[color] = value
+    return out
+
+
 class UncalibratedError(RuntimeError):
     """A constant the cube needs has no measured value."""
 
@@ -178,11 +197,19 @@ class FlightParams:
             # A ground mode in a band (P21: a press with nothing overhead stops at 270).
             bounds["spider"] = spider_bounds.value
         orb, pad = {}, {}
+
+        def optional(mode: str):
+            def get(kind: str, color: str) -> float | None:
+                value = constants.mode_value(mode, kind, color)
+                return None if value is None or value.value is None else value.value
+            return get
+
         for name in ("ship", "ufo", "ball", "swing"):
             orbs = table(name, "yellow", "pink", sub=("orb_impulse",))
             pads = table(name, "yellow", "pink", sub=("pad_impulse",))
             if orbs is not None and pads is not None:
-                orb[name], pad[name] = orbs, pads
+                orb[name] = {**orbs, **_extras(optional(name), "orb_impulse", EXTRA_ORBS)}
+                pad[name] = {**pads, **_extras(optional(name), "pad_impulse", EXTRA_PADS)}
         return cls(falling_below=player["falling_below"], mini_scale=player["mini_scale"],
                    mini_impulse=player["mini_impulse"], blue=player["blue"],
                    gravity_portal_vy=player["gravity_portal_vy"],
@@ -211,8 +238,8 @@ class RobotParams:
     boost_ticks: int
     gravity: float
     gravity_by_speed: Mapping[str, float]
-    #: Yellow and pink orbs at 1x (10.06 and 8.05: 0.9 and 1.0 of the cube's); other
-    #: speeds scale the cube's by the same ratio.
+    #: Orbs at 1x (yellow 10.06 and pink 8.05: 0.9 and 1.0 of the cube's; red, green
+    #: and black from P24); other speeds scale the cube's by the same ratio.
     orb: Mapping[str, float]
 
     def gravity_for(self, speed: str) -> float:
@@ -236,7 +263,9 @@ class RobotParams:
         assert ratio is not None and ticks is not None and gravity is not None
         assert yellow is not None and pink is not None
         return cls(boost_ratio=ratio, boost_ticks=int(ticks), gravity=gravity,
-                   gravity_by_speed=by_speed, orb={"yellow": yellow, "pink": pink})
+                   gravity_by_speed=by_speed,
+                   orb={"yellow": yellow, "pink": pink,
+                        **_extras(get, "orb_impulse", EXTRA_ORBS)})
 
 
 @dataclass(frozen=True)
@@ -271,8 +300,10 @@ class SpiderParams:
             return None
         return cls(gravity=found["gravity"] or 0.0, half=found["half"] or 0.0,
                    teleport_vy=found["teleport_vy"] or 0.0,
-                   pad={c: v or 0.0 for c, v in pads.items()},
-                   orb={c: v or 0.0 for c, v in orbs.items()},
+                   pad={**{c: v or 0.0 for c, v in pads.items()},
+                        **_extras(get, "pad_impulse", EXTRA_PADS)},
+                   orb={**{c: v or 0.0 for c, v in orbs.items()},
+                        **_extras(get, "orb_impulse", EXTRA_ORBS)},
                    probe_back=0.0 if probe_back is None else probe_back,
                    probe_ahead=15.0 if probe_ahead is None else probe_ahead)
 
@@ -320,7 +351,15 @@ class CubeParams:
     clearance: float = 0.0
 
     def orb_for(self, speed: str, color: str) -> float:
-        return self.orb_by_speed.get(speed, {}).get(color, self.orb_impulse[color])
+        """An orb's impulse at a speed. Green, measured at 1x only, scales with the
+        yellow one, as the robot's orbs do; black is the fall cap at every speed."""
+        table = self.orb_by_speed.get(speed, {})
+        if color in table:
+            return table[color]
+        if color == "green" and speed != "1x":
+            return (self.orb_impulse["green"] * self.orb_for(speed, "yellow")
+                    / self.orb_impulse["yellow"])
+        return self.orb_impulse[color]
 
     def pad_for(self, speed: str, color: str) -> float:
         return self.pad_by_speed.get(speed, {}).get(color, self.pad_impulse[color])
@@ -345,6 +384,10 @@ class CubeParams:
                 raise UncalibratedError(f"cube.{'.'.join(path)} is not calibrated")
             return value.value
 
+        def optional(*path: str) -> float | None:
+            value = constants.mode_value("cube", *path)
+            return None if value is None or value.value is None else value.value
+
         dx = {}
         calibrated = True
         for speed in SPEEDS:
@@ -358,7 +401,7 @@ class CubeParams:
         pads: dict[str, dict[str, float]] = {}
         for speed in SPEEDS:
             for kind, into in (("orb_impulse", orbs), ("pad_impulse", pads)):
-                for color in ("yellow", "pink"):
+                for color in ("yellow", "pink", "red"):
                     value = constants.mode_value("cube", "by_speed", speed, kind, color)
                     if value is not None and value.value is not None:
                         into.setdefault(speed, {})[color] = value.value
@@ -393,8 +436,10 @@ class CubeParams:
             gravity=need("gravity"),
             scale=need("velocity_scale"),
             jump_velocity=need("jump_velocity"),
-            orb_impulse={k: need("orb_impulse", k) for k in ("yellow", "pink")},
-            pad_impulse={k: need("pad_impulse", k) for k in ("yellow", "pink")},
+            orb_impulse={**{k: need("orb_impulse", k) for k in ("yellow", "pink")},
+                         **_extras(optional, "orb_impulse", EXTRA_ORBS)},
+            pad_impulse={**{k: need("pad_impulse", k) for k in ("yellow", "pink")},
+                         **_extras(optional, "pad_impulse", EXTRA_PADS)},
             inner_half=inner.value / 2 if inner and inner.value else 4.5,
             landing_tolerance=tolerance.value if tolerance and tolerance.value else 10.0,
             calibrated=calibrated and bool(inner and inner.calibrated)
@@ -438,6 +483,14 @@ class Cube:
     unverifiable: str | None = None
     #: The robot: moves left that keep its boost while the press is held.
     boost: int = 0
+    #: Dashing (a dash orb, P24 B): y and vy hold, no gravity, until the release.
+    dash: bool = False
+    #: The spider after a black orb fired on the ground: it teleports on the next move.
+    rebound: bool = False
+    #: After a red orb or pad, the ship, ufo and swing are not held to their speed cap
+    #: until vy falls back under it (P24: the ship's red orb 11.18 decays from there;
+    #: its yellow one is cut to 8 on the next move).
+    uncapped: bool = False
 
     def box(self, half: float = HALF) -> Box:
         return Box(self.x - half, self.y - half, self.x + half, self.y + half)
@@ -446,13 +499,15 @@ class Cube:
         """What the solver deduplicates on (LEVEL-DESIGN-SPEC.md 6.8.2)."""
         return (round(self.y * 2) / 2, round(self.vy * 20) / 20, self.speed, self.grounded,
                 self.holding, self.buffered, self.used, self.snap, self.mode, self.gravity,
-                self.mini, self.bounds, self.boost)
+                self.mini, self.bounds, self.boost, self.dash, self.rebound,
+                self.uncapped)
 
     def copy(self) -> Cube:
         return Cube(self.x, self.y, self.vy, self.speed, self.grounded, self.holding,
                     self.buffered, self.used, self.touching_orbs, self.dead,
                     self.was_grounded, self.snap, self.ground_x, self.mode, self.gravity,
-                    self.mini, self.bounds, self.unverifiable, self.boost)
+                    self.mini, self.bounds, self.unverifiable, self.boost, self.dash,
+                    self.rebound, self.uncapped)
 
 
 @dataclass
@@ -516,6 +571,9 @@ def move(cube: Cube, near: list[Body], p: CubeParams) -> None:
     if cube.grounded:
         cube.ground_x = cube.x
     cube.x = f32(cube.x + p.dx[cube.speed])
+    if cube.dash:
+        _move_dash(cube, p)
+        return
     if cube.mode not in GROUND_MODES:
         _move_flight(cube, p)
         return
@@ -542,6 +600,18 @@ def move(cube: Cube, near: list[Body], p: CubeParams) -> None:
         cube.y += cube.vy * p.scale
 
 
+def _move_dash(cube: Cube, p: CubeParams) -> None:
+    """A dash (P24 B, every mode): y holds, vy 0, no gravity, while the press is held
+    and for the move after its release. The swing's own flip, from the press that fired
+    the orb, still comes on the next move (gravity flipped, y unchanged)."""
+    if cube.mode == "swing" and cube.buffered:
+        cube.gravity = -cube.gravity
+        cube.buffered = False
+    cube.vy = 0.0
+    cube.grounded = False
+    cube.snap = None
+
+
 def _robot_boost(cube: Cube, p: CubeParams) -> None:
     """Start the robot's jump: vy at its boost, kept for the moves that follow."""
     assert p.robot is not None
@@ -555,6 +625,12 @@ def _move_spider(cube: Cube, near: list[Body], p: CubeParams) -> None:
     """The spider's move (P21): it only falls; its press acts in `commands`."""
     s = p.spider
     assert s is not None
+    if cube.rebound:
+        # A black orb fired on the ground: the press acts on the next move (P24 A:
+        # pushed down at 337, on the band's top at 338).
+        cube.rebound = False
+        _teleport(cube, p, near)
+        return
     if cube.grounded and not _supported(cube, near, half_of(cube, p)):
         cube.grounded = False
     if cube.grounded:
@@ -577,7 +653,9 @@ def _teleport(cube: Cube, p: CubeParams, near: Iterable[Body]) -> None:
     stops it at the hazard's centre height, where it dies on the next tick (P22 C)."""
     s = p.spider
     assert s is not None
-    half = half_of(cube, p)
+    # The wave arrives with its small box against the surface (P24: 205 under a roof
+    # at 210), where it dies on the next tick.
+    half = contact_half(cube, p) if cube.mode == "wave" else half_of(cube, p)
     g = cube.gravity
     x = cube.x
     x1, x2 = x - s.probe_back, x + s.probe_ahead
@@ -589,7 +667,8 @@ def _teleport(cube: Cube, p: CubeParams, near: Iterable[Body]) -> None:
         faces = [b.box.y1 for b in solids if b.box.y1 >= cube.y + half - 1e-6]
         surface = min([f for f in (edge, *faces) if f is not None], default=None)
         if surface is None:
-            cube.unverifiable = "a spider with nothing overhead is not calibrated"
+            cube.unverifiable = (f"a {cube.mode} teleporting with nothing overhead is not "
+                                 "calibrated")
             return
         target = surface - half
         ahead = [b for b in hazards if cube.y < b.box.y1 < surface]
@@ -644,11 +723,15 @@ def _move_flight(cube: Cube, p: CubeParams) -> None:
     vr = cube.vy * g
     if cube.mode == "ship":
         s = fp.ship_mini if cube.mini else fp.ship
-        if cube.holding:
+        if cube.uncapped and vr > s["max_up"]:
+            # Above its cap after a red orb or pad it slows as released, held or not
+            # (P24 A: 11.18, then 0.069 and 0.103 a tick off, pressed on the first).
+            vr -= s["release_rising"]
+        elif cube.holding:
             vr += s["hold_falling"] if falling else s["hold_rising"]
         else:
             vr -= s["release_falling"] if falling else s["release_rising"]
-        vr = max(-s["max_down"], min(s["max_up"], vr))
+        vr = max(-s["max_down"], _cap(cube, vr, s["max_up"]))
     elif cube.mode == "ufo":
         u = fp.ufo_mini if cube.mini else fp.ufo
         if cube.buffered:
@@ -659,7 +742,7 @@ def _move_flight(cube: Cube, p: CubeParams) -> None:
             cube.buffered = False
         else:
             vr -= u["falling"] if falling else u["rising"]
-            vr = max(-u["max_down"], min(u["max_up"], vr))
+            vr = max(-u["max_down"], _cap(cube, vr, u["max_up"]))
     elif cube.mode == "swing" and fp.swing is not None:
         w = fp.swing
         pull = w["mini_gravity"] if cube.mini else w["gravity"]
@@ -672,7 +755,7 @@ def _move_flight(cube: Cube, p: CubeParams) -> None:
             cube.buffered = False
             cube.snap = None
         vr -= pull
-        vr = max(-w["max_speed"], min(w["max_speed"], vr))
+        vr = max(-w["max_speed"], _cap(cube, vr, w["max_speed"]))
     elif cube.mode == "ball":
         b = fp.ball
         vr -= b["gravity"]
@@ -687,6 +770,15 @@ def _move_flight(cube: Cube, p: CubeParams) -> None:
     cube.vy = vr * g
     cube.y += cube.vy * p.scale
     cube.grounded = False
+
+
+def _cap(cube: Cube, vr: float, cap: float) -> float:
+    """A flight mode's upward speed cap, lifted after a red orb or pad until vy falls
+    back under it (see `Cube.uncapped`)."""
+    if cube.uncapped and vr > cap:
+        return vr
+    cube.uncapped = False
+    return min(cap, vr)
 
 
 def _snap_jump(cube: Cube, body: Body, p: CubeParams) -> None:
@@ -803,6 +895,12 @@ def collide(cube: Cube, near: list[Body], p: CubeParams, tick: int, prev_y: floa
     g = cube.gravity
     if cube.y > LEVEL_TOP:
         return Death(tick, cube.x, cube.y, None, "solid")
+    if (cube.mode in GROUND_MODES and g < 0 and cube.bounds is None
+            and prev_y - half > FLOOR + 1e-6 and cube.y - half < FLOOR):
+        # Upside down, falling onto the ground from above kills (P24 D: a green orb
+        # flipped the cube in the air; it died at y 13.99). Already on it, it does not
+        # (P24 A: flipped on the ground, it stayed there).
+        return Death(tick, cube.x, cube.y, None, "solid")
     _bands(cube, half)
     outer = cube.box(contact_half(cube, p))
     if not near:
@@ -879,13 +977,10 @@ def collide(cube: Cube, near: list[Body], p: CubeParams, tick: int, prev_y: floa
             if cube.mode == "spider":
                 spider = p.spider
                 assert spider is not None
-                if color == "spider":
-                    _teleport(cube, p, near)
-                else:
-                    _launch(cube, p, color,
-                            lambda _speed, c, table=spider.pad: table[c])
+                _activate(cube, p, color, lambda _speed, c, table=spider.pad: table[c],
+                          near)
             else:
-                _launch(cube, p, color, p.pad_for)
+                _activate(cube, p, color, p.pad_for, near)
         elif body.role is Role.PORTAL_SPEED and body.variant:
             cube.speed = body.variant
     return None
@@ -960,7 +1055,7 @@ def _collide_flight(cube: Cube, near: list[Body], p: CubeParams, tick: int, prev
             # at y 5, a floor pad's top).
             if body.uid not in cube.used and body.hits(touch):
                 cube.used = cube.used | {body.uid}
-                _flight_launch(cube, p, body.variant or "yellow", fp.pad)
+                _flight_launch(cube, p, body.variant or "yellow", fp.pad, near)
         elif body.role is Role.PORTAL_SPEED and body.variant and body.touches(touch):
             cube.speed = body.variant
     return None
@@ -989,35 +1084,39 @@ def _squeeze(cube: Cube, near: list[Body], outer: Box, prev_y: float,
 
 
 def _flight_launch(cube: Cube, p: CubeParams, color: str,
-                   table: Mapping[str, Mapping[str, float]]) -> None:
-    """A flight mode's orb or pad (P18): the mode's own yellow and pink values, blue at
-    the player's blue factor of the mode's yellow, mini times `mini_impulse`, as the
-    cube's. The wave only flips on blue: its path takes no vy."""
-    if color == "spider":
-        cube.unverifiable = f"a spider pad or orb under the {cube.mode} is not calibrated"
+                   table: Mapping[str, Mapping[str, float]],
+                   near: Iterable[Body] = ()) -> None:
+    """A flight mode's orb or pad (P18, P24): the mode's own values, blue at the
+    player's blue factor of the mode's yellow, mini times `mini_impulse`, as the cube's.
+    The wave only flips, on blue and green: its path takes no vy. Spider orbs and pads
+    teleport and dash orbs dash in every mode."""
+    if color == "spider" or color in DASH_COLORS:
+        _activate(cube, p, color, lambda _speed, c: 0.0, near)
         return
     if cube.mode == "wave":
-        if color == "blue":
+        if color in ("blue", "green"):
             cube.gravity = -cube.gravity
         return
     values = table[cube.mode]
     _launch(cube, p, color, lambda _speed, c: values[c])
 
 
-def _fire_flight_orb(cube: Cube, p: CubeParams) -> bool:
+def _fire_flight_orb(cube: Cube, p: CubeParams, near: Iterable[Body] = ()) -> bool:
     """A press while a flight mode touches an orb fires it instead of the mode's own
     press (P18: no ufo jump, no ball flip); a press held into an orb does not (no
-    buffering, unlike the cube). The wave's yellow and pink orbs change nothing."""
+    buffering, unlike the cube). The wave's yellow, pink, red and black orbs change
+    nothing. A dash orb leaves the swing's own flip to come (P24 B), so it returns
+    False there: the press stays buffered."""
     if not cube.touching_orbs or p.flight is None:
         return False
     orb = cube.touching_orbs[0]
     color = orb.variant or "yellow"
-    if cube.mode == "wave" and color != "blue":
+    if cube.mode == "wave" and color not in ("blue", "green", "spider", *DASH_COLORS):
         return False
     cube.used = cube.used | {orb.uid}
     cube.touching_orbs = []
-    _flight_launch(cube, p, color, p.flight.orb)
-    return True
+    _flight_launch(cube, p, color, p.flight.orb, near)
+    return not (cube.mode == "swing" and color in DASH_COLORS)
 
 
 def _bands(cube: Cube, half: float) -> None:
@@ -1032,22 +1131,71 @@ def _bands(cube: Cube, half: float) -> None:
         cube.grounded = cube.gravity < 0
 
 
+def _activate(cube: Cube, p: CubeParams, color: str, impulse,
+              near: Iterable[Body] = ()) -> None:
+    """An orb or pad of any colour: spider ones teleport (P24: in every mode, as the
+    spider's press), dash orbs dash, the rest push (`_launch`)."""
+    if color == "spider":
+        if p.spider is None:
+            cube.unverifiable = "spider orbs and pads are not calibrated"
+            return
+        cube.boost = 0
+        _teleport(cube, p, near)
+        # The teleport takes the press with it (P24 A: the wave climbed on the next
+        # move, upside down, as if released).
+        cube.holding = False
+        return
+    if color in DASH_COLORS:
+        # P24 B: y holds from this tick; the gravity dash flips gravity first.
+        if color == "gravity_dash":
+            cube.gravity = -cube.gravity
+        cube.vy, cube.dash, cube.boost, cube.snap = 0.0, True, 0, None
+        return
+    _launch(cube, p, color, impulse)
+
+
+def _on_a_block(cube: Cube, p: CubeParams) -> bool:
+    """Is a grounded player standing on a block rather than its floor or band edge?"""
+    half = half_of(cube, p)
+    if cube.gravity > 0:
+        floor = cube.bounds[0] if cube.bounds is not None else FLOOR
+        return cube.y - half > floor + 1e-6
+    return cube.bounds is None or cube.y + half < cube.bounds[1] - 1e-6
+
+
 def _launch(cube: Cube, p: CubeParams, color: str, impulse) -> None:
-    """A pad or an orb: yellow and pink push against gravity; blue flips gravity and
-    sends the cube towards its new floor at 0.4 of the yellow one (P16)."""
+    """A pad or an orb: yellow, pink and red push against gravity; blue flips gravity
+    and sends the cube towards its new floor at 0.4 of the yellow one (P16); green
+    flips gravity and pushes against the new one; black pushes towards the floor and
+    leaves a grounded player grounded (P24)."""
     scale = _impulse_scale(cube, p)
     cube.boost = 0
-    if color == "spider":
-        # A spider pad or orb outside the spider: not measured.
-        cube.unverifiable = f"a spider pad or orb under the {cube.mode} is not calibrated"
+    try:
+        if color == "blue":
+            assert p.flight is not None
+            yellow = impulse(cube.speed, "yellow")
+            cube.gravity = -cube.gravity
+            cube.vy = -cube.gravity * p.flight.blue * yellow * scale
+            cube.snap = None
+        elif color == "green":
+            value = impulse(cube.speed, "green")
+            if cube.grounded and _on_a_block(cube, p):
+                # It pushes the player into the block it stands on; the game pushed the
+                # cube back out after four ticks inside (P24 G), which is not simulated.
+                cube.unverifiable = "a green orb fired standing on a block is not simulated"
+                return
+            cube.gravity = -cube.gravity
+            cube.vy = cube.gravity * value * scale
+            cube.snap = None
+        elif color == "black":
+            cube.vy = -cube.gravity * impulse(cube.speed, "black") * scale
+            return
+        else:
+            cube.vy = cube.gravity * impulse(cube.speed, color) * scale
+            cube.uncapped = color == "red"
+    except KeyError:
+        cube.unverifiable = f"the {cube.mode}'s {color} orbs and pads are not calibrated"
         return
-    if color == "blue":
-        assert p.flight is not None
-        cube.gravity = -cube.gravity
-        cube.vy = -cube.gravity * p.flight.blue * impulse(cube.speed, "yellow") * scale
-        cube.snap = None
-    else:
-        cube.vy = cube.gravity * impulse(cube.speed, color) * scale
     cube.grounded = False
 
 
@@ -1059,8 +1207,10 @@ def commands(cube: Cube, p: CubeParams, actions: Iterable[str],
     for action in actions:
         if action == "press":
             cube.holding = cube.buffered = True
-            if cube.mode not in GROUND_MODES and _fire_flight_orb(cube, p):
+            if cube.mode not in GROUND_MODES and _fire_flight_orb(cube, p, near):
                 cube.buffered = False
+                return
+            if cube.dash:
                 return
             if cube.mode == "ball":
                 if cube.grounded and p.flight is not None:
@@ -1089,6 +1239,11 @@ def commands(cube: Cube, p: CubeParams, actions: Iterable[str],
                 _robot_boost(cube, p)
                 return
             elif cube.mode == "cube" and cube.grounded:
+                if cube.touching_orbs:
+                    # An orb touched on the ground fires instead of the jump (P24 A:
+                    # red 15.428 on the floor, as the robot's in P19 E).
+                    _fire_orb(cube, p, near)
+                    return
                 # A fresh press jumps at once: vy is set now, the cube moves next tick
                 # (P2: vy 11.18 at sample 61, y still 15).
                 cube.vy = cube.gravity * p.jump_for(cube.speed) * _impulse_scale(cube, p)
@@ -1100,6 +1255,8 @@ def commands(cube: Cube, p: CubeParams, actions: Iterable[str],
             # first touch fired, on the release tick).
             _fire_orb(cube, p, near)
             cube.holding = False
+            # A dash ends with the press: y holds for one more move (P24 B).
+            cube.dash = False
             if cube.mode not in ("ufo", "swing"):
                 cube.buffered = False
     _fire_orb(cube, p, near)
@@ -1109,24 +1266,30 @@ def _fire_orb(cube: Cube, p: CubeParams, near: Iterable[Body] = ()) -> None:
     if cube.buffered and cube.touching_orbs and cube.mode in GROUND_MODES:
         orb = cube.touching_orbs[0]
         color = orb.variant or "yellow"
-        if cube.mini and cube.mode != "spider":
+        if cube.mini and cube.mode == "robot":
+            # The mini cube's are 0.8 of its own, as its jump (P24 F: red 12.343).
             cube.unverifiable = f"the mini {cube.mode}'s orbs are not calibrated yet"
             return
         if cube.mode == "spider":
             spider = p.spider
             assert spider is not None
             cube.used = cube.used | {orb.uid}
-            if color == "spider":
-                _teleport(cube, p, near)
-            else:
-                # P21 E at 1x: yellow and pink 0.7 of the cube's, blue 0.4 of its yellow.
-                _launch(cube, p, color, lambda _speed, c: spider.orb[c])
+            grounded = cube.grounded
+            # P21 E at 1x: yellow and pink 0.7 of the cube's, blue 0.4 of its yellow;
+            # P24 the rest.
+            _activate(cube, p, color, lambda _speed, c: spider.orb[c], near)
+            # A black orb on the ground: the press teleports on the next move (P24 A).
+            cube.rebound = color == "black" and grounded and cube.unverifiable is None
             cube.buffered = False
             return
         if cube.mode == "robot":
             r = p.robot
             assert r is not None
             cube.used = cube.used | {orb.uid}
+            if color == "spider" or color in DASH_COLORS:
+                _activate(cube, p, color, p.orb_for, near)
+                cube.buffered = False
+                return
             if color == "blue":
                 # The cube's yellow orb times the blue factor (P19 E: 4.47, not 0.4 of
                 # the robot's own yellow 10.06).
@@ -1134,6 +1297,9 @@ def _fire_orb(cube: Cube, p: CubeParams, near: Iterable[Body] = ()) -> None:
                 cube.buffered = False
                 return
             # P19 E, at 1x; other speeds scale the cube's orb by the same ratio.
+            if color not in r.orb or color not in p.orb_impulse:
+                cube.unverifiable = f"the robot's {color} orbs are not calibrated"
+                return
             ratio = r.orb[color] / p.orb_for("1x", color)
             _launch(cube, p, color, lambda speed, c: p.orb_for(speed, c) * ratio)
             cube.buffered = False
@@ -1142,7 +1308,7 @@ def _fire_orb(cube: Cube, p: CubeParams, near: Iterable[Body] = ()) -> None:
             cube.unverifiable = "blue orbs are not calibrated"
             return
         cube.used = cube.used | {orb.uid}
-        _launch(cube, p, color, p.orb_for)
+        _activate(cube, p, color, p.orb_for, near)
         cube.buffered = False
 
 

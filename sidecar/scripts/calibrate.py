@@ -33,6 +33,7 @@ cancels a run). Run from `sidecar/`, with `start-sidecar.bat` closed:
     uv run python scripts/calibrate.py P21          # the spider (~3 min)
     uv run python scripts/calibrate.py P22          # spider contacts (~3 min)
     uv run python scripts/calibrate.py P23          # the swing (~3 min)
+    uv run python scripts/calibrate.py P24          # red, green, black, dash, spider orbs (~7 min)
 """
 
 from __future__ import annotations
@@ -1743,6 +1744,172 @@ async def probe_swing(r: Runner, out: dict) -> None:
             save_raw("P23", raw)
 
 
+# P24 (the remaining orbs): red orb and pad, green, black and both dash orbs, and the
+# spider's orb and pad outside the spider, in every mode, explored as P19-P23 explored
+# the modes: nothing is fitted here, the traces are read offline. The teleport orb needs
+# a target group (later, with moving objects); the custom orb only fires triggers.
+
+P24_ORBS = {"red": 1333, "green": 1022, "black": 1330, "dash": 1704,
+            "gravity_dash": 1751, "spider": SPIDER_ORB}
+P24_PADS = {"red": 1332, "spider": SPIDER_PAD}
+P24_MODES = ("cube", "ship", "ufo", "ball", "wave", "robot", "spider", "swing")
+P24_COL = 14                                   # the measured object's column
+P24_FLIPPED_COL = 20                           # G: far enough for the flipped cube to settle
+P24_DASH_HOLDS = (10, 60)
+P24_DASH_ROTATIONS = (-45, 45)
+
+
+def _p24_base(mode: str, *, roof: bool = False, mini: bool = False,
+              speed: str = "1x") -> list[dict[str, Any]]:
+    """The mode's portal (column 6), mini and speed as P18/P19, and a roof (row 7) for
+    the spider's orb and pad, which send the player to the surface opposite."""
+    if mode == "robot":
+        objects = _p19_base(speed=speed, mini=mini)
+    elif mode == "spider":
+        objects = _p21_base(speed=speed, mini=mini, roof_row=None)
+    elif mode == "swing":
+        objects = _p23_base(speed=speed, mini=mini)
+    else:
+        objects = _p18_base(mode, mini=mini, speed=speed)
+    if roof:
+        objects = objects + _blocks([(c, P21_ROOF_ROW) for c in P21_ROOF_COLS])
+    return objects
+
+
+def _p24_span(col: int, mini: bool = False, speed: str = "1x") -> tuple[int, int] | None:
+    """The ticks the player's box first and last overlaps an object in `col`. x depends
+    on the tick alone, so an empty layout at the speed aims it in every mode."""
+    half = 15.0 * (0.6 if mini else 1.0)
+    base = _p18_base("cube", speed=speed)
+    x = cell(col, 0)[0]
+    first = _sim_tick_at(base, [], x - 15 - half)
+    last = _sim_tick_at(base, [], x + 15 + half)
+    return (first, last) if first is not None and last is not None else None
+
+
+def p24_plan() -> list[tuple[str, list[dict], list[dict], int, dict]]:
+    """Every P24 run as (label, objects, inputs, max_ticks, meta); no game needed.
+
+    - A: red, green, black and spider orbs on the floor, pressed mid-touch, every mode.
+    - B: the two dash orbs on the floor, held 10 and 60 ticks, every mode; the cube's
+      also rotated -45 and 45 degrees.
+    - C: red and spider pads on the floor, no input, every mode.
+    - D: the cube jumping into an orb two rows up and pressing in the air (aimed with
+      a yellow orb at the same place): red, green, black, dash.
+    - E: the red orb and pad at 0.5x, 2x, 3x and 4x.
+    - F: the mini cube's red orb and pad.
+    - G: the cube upside down under a roof, green and black orbs.
+    """
+    runs: list[tuple[str, list[dict], list[dict], int, dict]] = []
+    ox, oy = cell(P24_COL, 0)
+    px, py = cell(P24_COL, 0, PAD_Y_OFFSET)
+    span = _p24_span(P24_COL)
+    assert span is not None
+    first, last = span
+    middle = (first + last) // 2
+    touch = {"touch": [first, last], "press_tick": middle}
+    for mode in P24_MODES:
+        for color in ("red", "green", "black", "spider"):
+            if color == "spider" and mode == "spider":
+                continue                          # simulated already (P21)
+            objects = [*_p24_base(mode, roof=color == "spider"),
+                       {"id": P24_ORBS[color], "x": ox, "y": oy}]
+            runs.append((f"A {mode} {color} orb", objects, press(middle), 600,
+                         {"part": "A", "mode": mode, "color": color, **touch}))
+        for color in ("dash", "gravity_dash"):
+            objects = [*_p24_base(mode), {"id": P24_ORBS[color], "x": ox, "y": oy}]
+            for hold in P24_DASH_HOLDS:
+                runs.append((f"B {mode} {color} orb hold {hold}", objects,
+                             press(middle, hold=hold), 600,
+                             {"part": "B", "mode": mode, "color": color, "hold": hold,
+                              **touch}))
+        for color, pad_id in P24_PADS.items():
+            if color == "spider" and mode == "spider":
+                continue
+            objects = [*_p24_base(mode, roof=color == "spider"),
+                       {"id": pad_id, "x": px, "y": py}]
+            runs.append((f"C {mode} {color} pad", objects, [], 600,
+                         {"part": "C", "mode": mode, "color": color}))
+    for rotation in P24_DASH_ROTATIONS:
+        # Rotation goes in `properties`: create_objects ignores it at the top level (the
+        # first P24 run, 2026-12-07, dashed flat for both).
+        objects = [{"id": P24_ORBS["dash"], "x": ox, "y": oy,
+                    "properties": {"rotation": rotation}}]
+        runs.append((f"B cube dash orb rotated {rotation}", objects, press(middle, hold=60),
+                     600, {"part": "B", "mode": "cube", "color": "dash", "hold": 60,
+                           "rotation": rotation, **touch}))
+    # D: aimed as P13 aims the yellow orb; the middle of the presses that fire it.
+    ax, ay = cell(P13_COL, 2)
+    aimed = _p13_orb_plan([{"id": ORB_IDS["yellow"], "x": ax, "y": ay}],
+                          CubeParams.from_constants(load_constants()))
+    if aimed:
+        jump, second = aimed[len(aimed) // 2]
+        for color in ("red", "green", "black", "dash"):
+            hold = 30 if color == "dash" else 1
+            runs.append((f"D cube {color} orb in the air",
+                         [{"id": P24_ORBS[color], "x": ax, "y": ay}],
+                         press(jump) + press(second, hold=hold), 600,
+                         {"part": "D", "mode": "cube", "color": color, "jump_tick": jump,
+                          "press_tick": second, "hold": hold}))
+    # E: the red orb and pad at the other speeds.
+    for speed, _portal in SPEED_PORTALS:
+        if speed == "1x":
+            continue
+        s_span = _p24_span(P24_COL, speed=speed)
+        if s_span is None:
+            continue
+        s_mid = (s_span[0] + s_span[1]) // 2
+        base = _p24_base("cube", speed=speed)
+        runs.append((f"E cube red orb {speed}", [*base, {"id": 1333, "x": ox, "y": oy}],
+                     press(s_mid), 600, {"part": "E", "mode": "cube", "color": "red",
+                                         "speed": speed, "touch": list(s_span),
+                                         "press_tick": s_mid}))
+        runs.append((f"E cube red pad {speed}", [*base, {"id": 1332, "x": px, "y": py}],
+                     [], 600, {"part": "E", "mode": "cube", "color": "red",
+                               "speed": speed}))
+    # F: mini.
+    m_span = _p24_span(P24_COL, mini=True)
+    if m_span is not None:
+        m_mid = (m_span[0] + m_span[1]) // 2
+        mini = _p24_base("cube", mini=True)
+        runs.append(("F mini cube red orb", [*mini, {"id": 1333, "x": ox, "y": oy}],
+                     press(m_mid), 600, {"part": "F", "mode": "cube", "color": "red",
+                                         "mini": True, "touch": list(m_span),
+                                         "press_tick": m_mid}))
+        runs.append(("F mini cube red pad", [*mini, {"id": 1332, "x": px, "y": py}], [],
+                     600, {"part": "F", "mode": "cube", "color": "red", "mini": True}))
+    # G: upside down on a roof (gravity portal at column 9), an orb hanging under it.
+    g_span = _p24_span(P24_FLIPPED_COL)
+    if g_span is not None:
+        g_mid = (g_span[0] + g_span[1]) // 2
+        gx, gy = cell(9, 1)
+        flipped = [{"id": GRAVITY_FLIP, "x": gx, "y": gy},
+                   *_blocks([(c, P21_ROOF_ROW) for c in P21_ROOF_COLS])]
+        rx, ry = cell(P24_FLIPPED_COL, P21_ROOF_ROW - 1)
+        for color in ("green", "black"):
+            runs.append((f"G flipped cube {color} orb",
+                         [*flipped, {"id": P24_ORBS[color], "x": rx, "y": ry}],
+                         press(g_mid), 700, {"part": "G", "mode": "cube", "color": color,
+                                             "flipped": True, "touch": list(g_span),
+                                             "press_tick": g_mid}))
+    return runs
+
+
+async def probe_remaining_orbs(r: Runner, out: dict) -> None:
+    """P24: the remaining orbs and pads in every mode; see `p24_plan`."""
+    runs: list[dict] = []
+    raw: list[dict] = []
+    try:
+        for label, objects, inputs, max_ticks, meta in p24_plan():
+            await _record(r, runs, raw, label, objects, inputs, max_ticks, **meta)
+    finally:
+        out["P24_orbs"] = [{k: v for k, v in run.items() if k != "trace"} for run in runs]
+        if runs:
+            save_fixture("cal_remaining_orbs", "P24 red, green, black, dash and spider orbs "
+                         "and pads in every mode", runs)
+            save_raw("P24", raw)
+
+
 async def probe_hold(r: Runner, out: dict, cube: dict) -> None:
     """P3: hold for a long time; does the cube jump again on landing, and when?"""
     inputs = press(60, hold=480)
@@ -1919,6 +2086,8 @@ async def routine(server: SidecarServer) -> dict[str, Any]:
         ("P22", "the spider under part of a block, onto spikes, high bands",
          lambda: probe_spider_contacts(r, out)),
         ("P23", "the swing (Sim-3 exploration)", lambda: probe_swing(r, out)),
+        ("P24", "red, green, black, dash and spider orbs and pads, every mode",
+         lambda: probe_remaining_orbs(r, out)),
     ]
     try:
         for code, label, step in steps:

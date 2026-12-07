@@ -16,10 +16,15 @@ from ..roles import Hitbox, Role, RoleEntry, RoleTable
 #: is not calibrated yet (a ship touching a block, say) is found while simulating.
 SIM1_ROLES = frozenset({Role.SOLID, Role.HAZARD, Role.ORB, Role.PAD, Role.PORTAL_SPEED,
                         Role.PORTAL_GRAVITY, Role.PORTAL_MODE, Role.PORTAL_SIZE})
-#: The spider's own orb and pad are simulated under the spider (P21); any other mode
-#: meeting one is unverifiable when it does.
-SIM1_ORBS = frozenset({"yellow", "pink", "blue", "spider"})
-SIM1_PADS = frozenset({"yellow", "pink", "blue", "spider"})
+#: Orbs and pads the simulator knows: Sim-1/2, the spider's (P21), and P24's red,
+#: green, black and dash orbs, the red pad, and spider ones in every mode. A mode whose
+#: values for one are not measured is unverifiable when it meets it. Teleport orbs
+#: need a target group (moving objects); the custom orb only fires triggers.
+SIM1_ORBS = frozenset({"yellow", "pink", "blue", "spider", "red", "green", "black",
+                       "dash", "gravity_dash"})
+SIM1_PADS = frozenset({"yellow", "pink", "blue", "spider", "red"})
+#: Dash orbs dash along their angle; only the flat one is measured (P24 B).
+_DASH_ORBS = frozenset({"dash", "gravity_dash"})
 #: Triggers that move, hide or disable a group: move, alpha, toggle, rotate, follow and
 #: scale. On a group holding gameplay objects they change the level as it plays, which
 #: the simulator does not follow (LEVEL-DESIGN-SPEC.md 12.4).
@@ -163,6 +168,9 @@ def body_for(uid: int, entry: RoleEntry, x: float, y: float, *, rotation: float 
         reason = f"{entry.variant} orbs are not simulated yet"
     elif entry.role is Role.PAD and entry.variant not in SIM1_PADS:
         reason = f"{entry.variant} pads are not simulated yet"
+    elif entry.role is Role.ORB and entry.variant in _DASH_ORBS and (
+            abs(((rotation + 180.0) % 360.0) - 180.0) > 1e-3 or flip_x or flip_y):
+        reason = "a dash orb at an angle or flipped is not measured yet"
     elif abs(rotation / 90.0 - round(rotation / 90.0)) > 1e-3:
         reason = f"rotation {rotation:g} is not a multiple of 90"
     elif entry.hitbox is None:

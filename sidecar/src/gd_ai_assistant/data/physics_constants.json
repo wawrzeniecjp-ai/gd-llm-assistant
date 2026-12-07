@@ -1,7 +1,7 @@
 {
     "schema": 1,
     "game_version": "2.2091",
-    "calibrated_at": "2026-11-27",
+    "calibrated_at": "2026-12-07",
     "note": "LEVEL-DESIGN-SPEC.md 6.3. Every leaf is {value, source, confidence}. confidence is measured | derived | guess. A null value means 'not known yet', and code that needs it must refuse rather than assume. Replaced by scripts/calibrate.py (M2).",
     "tick_rate": {
         "value": 240,
@@ -102,6 +102,21 @@
                     "value": 8.05,
                     "source": "scripts/calibrate.py P6, 2026-11-07",
                     "confidence": "measured"
+                },
+                "red": {
+                    "value": 15.428,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, pressed on the floor inside the orb, as yellow; air press 15.428 too (D); mini 12.343 = 0.8x (F)",
+                    "confidence": "measured"
+                },
+                "green": {
+                    "value": 11.18,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; gravity flips first, then this towards the new ceiling",
+                    "confidence": "measured"
+                },
+                "black": {
+                    "value": 15.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; towards the floor (the cube's and robot's is the fall cap)",
+                    "confidence": "measured"
                 }
             },
             "pad_impulse": {
@@ -113,6 +128,11 @@
                 "pink": {
                     "value": 10.4,
                     "source": "scripts/calibrate.py P7, 2026-11-07",
+                    "confidence": "measured"
+                },
+                "red": {
+                    "value": 20.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, no input; mini 16.0 = 0.8x (F)",
                     "confidence": "measured"
                 }
             },
@@ -160,6 +180,11 @@
                             "value": 7.646,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
                             "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 14.656,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 0.5x, 1.38x the yellow orb",
+                            "confidence": "measured"
                         }
                     },
                     "pad_impulse": {
@@ -171,6 +196,11 @@
                         "pink": {
                             "value": 10.4,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
+                            "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 20.0,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 0.5x",
                             "confidence": "measured"
                         }
                     }
@@ -196,6 +226,11 @@
                             "value": 8.222,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
                             "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 15.76,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 2x, 1.38x the yellow orb",
+                            "confidence": "measured"
                         }
                     },
                     "pad_impulse": {
@@ -207,6 +242,11 @@
                         "pink": {
                             "value": 10.4,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
+                            "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 20.0,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 2x",
                             "confidence": "measured"
                         }
                     }
@@ -232,6 +272,11 @@
                             "value": 8.086,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
                             "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 15.497,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 3x, 1.38x the yellow orb",
+                            "confidence": "measured"
                         }
                     },
                     "pad_impulse": {
@@ -243,6 +288,11 @@
                         "pink": {
                             "value": 10.4,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
+                            "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 20.0,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 3x",
                             "confidence": "measured"
                         }
                     }
@@ -268,6 +318,11 @@
                             "value": 8.086,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
                             "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 15.497,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 4x, 1.38x the yellow orb",
+                            "confidence": "measured"
                         }
                     },
                     "pad_impulse": {
@@ -279,6 +334,11 @@
                         "pink": {
                             "value": 10.4,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
+                            "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 20.0,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 4x",
                             "confidence": "measured"
                         }
                     }
@@ -294,6 +354,11 @@
                             "value": 8.05,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
                             "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 15.428,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 1x, 1.38x the yellow orb",
+                            "confidence": "measured"
                         }
                     },
                     "pad_impulse": {
@@ -305,6 +370,11 @@
                         "pink": {
                             "value": 10.4,
                             "source": "scripts/calibrate.py P13, 2026-11-09",
+                            "confidence": "measured"
+                        },
+                        "red": {
+                            "value": 20.0,
+                            "source": "scripts/calibrate.py P24, 2026-12-07; 1x",
                             "confidence": "measured"
                         }
                     }
@@ -496,6 +566,21 @@
                 "value": 4.0,
                 "confidence": "measured",
                 "source": "scripts/calibrate.py P18, 2026-11-16: a grounded mini cube under a block 4 into its outer box ran on unchanged; at 6 it was pushed down below the ground (not simulated: deeper than this is unverifiable)"
+            },
+            "dash_release_ticks": {
+                "value": 1,
+                "source": "scripts/calibrate.py P24, 2026-12-07; every mode: y holds from the press until one move after the release, vy 0, no gravity; the pink (gravity) dash flips gravity first; the swing's own flip still comes on the next move",
+                "confidence": "measured"
+            },
+            "black_on_ground": {
+                "value": 1,
+                "source": "scripts/calibrate.py P24, 2026-12-07; the cube and spider: a black orb fired on the ground leaves it grounded, and the held press acts on the next move (cube jump 11.18, spider teleport); the robot does nothing",
+                "confidence": "measured"
+            },
+            "mini_cube_orbs": {
+                "value": 0.8,
+                "source": "scripts/calibrate.py P24, 2026-12-07; the mini cube's red orb 12.343 = 0.8 x 15.428, as its pads and jump (mini_impulse)",
+                "confidence": "measured"
             }
         },
         "ship": {
@@ -581,6 +666,21 @@
                     "value": 4.137,
                     "source": "scripts/calibrate.py P18, 2026-11-16; pressed while touching; blue is the player's blue x this yellow; mini x mini_impulse",
                     "confidence": "measured"
+                },
+                "red": {
+                    "value": 11.18,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, pressed on the floor inside the orb, as yellow",
+                    "confidence": "measured"
+                },
+                "green": {
+                    "value": 7.826,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; gravity flips first, then this towards the new ceiling",
+                    "confidence": "measured"
+                },
+                "black": {
+                    "value": 14.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; towards the floor (the cube's and robot's is the fall cap)",
+                    "confidence": "measured"
                 }
             },
             "pad_impulse": {
@@ -592,6 +692,11 @@
                 "pink": {
                     "value": 5.6,
                     "source": "scripts/calibrate.py P18, 2026-11-16; the same at 1x and 2x",
+                    "confidence": "measured"
+                },
+                "red": {
+                    "value": 10.08,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, no input",
                     "confidence": "measured"
                 }
             }
@@ -664,6 +769,21 @@
                     "value": 4.696,
                     "source": "scripts/calibrate.py P18, 2026-11-16; pressed while touching; blue is the player's blue x this yellow; mini x mini_impulse",
                     "confidence": "measured"
+                },
+                "red": {
+                    "value": 11.404,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, pressed on the floor inside the orb, as yellow",
+                    "confidence": "measured"
+                },
+                "green": {
+                    "value": 11.18,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; gravity flips first, then this towards the new ceiling",
+                    "confidence": "measured"
+                },
+                "black": {
+                    "value": 11.2,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; towards the floor (the cube's and robot's is the fall cap)",
+                    "confidence": "measured"
                 }
             },
             "pad_impulse": {
@@ -675,6 +795,11 @@
                 "pink": {
                     "value": 6.4,
                     "source": "scripts/calibrate.py P18, 2026-11-16; the same at 1x and 2x",
+                    "confidence": "measured"
+                },
+                "red": {
+                    "value": 9.6,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, no input",
                     "confidence": "measured"
                 }
             },
@@ -720,6 +845,21 @@
                     "value": 6.026,
                     "source": "scripts/calibrate.py P18, 2026-11-16; pressed while touching; blue is the player's blue x this yellow; mini x mini_impulse",
                     "confidence": "measured"
+                },
+                "red": {
+                    "value": 10.487,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, pressed on the floor inside the orb, as yellow",
+                    "confidence": "measured"
+                },
+                "green": {
+                    "value": 7.826,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; gravity flips first, then this towards the new ceiling",
+                    "confidence": "measured"
+                },
+                "black": {
+                    "value": 15.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; towards the floor (the cube's and robot's is the fall cap)",
+                    "confidence": "measured"
                 }
             },
             "pad_impulse": {
@@ -731,6 +871,11 @@
                 "pink": {
                     "value": 6.72,
                     "source": "scripts/calibrate.py P18, 2026-11-16; the same at 1x and 2x",
+                    "confidence": "measured"
+                },
+                "red": {
+                    "value": 12.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, no input",
                     "confidence": "measured"
                 }
             }
@@ -779,6 +924,11 @@
             "orbs_and_pads": {
                 "value": 0,
                 "source": "scripts/calibrate.py P18, 2026-11-16; yellow and pink orbs and pads leave the wave's path unchanged; blue ones flip its gravity",
+                "confidence": "measured"
+            },
+            "red_black_orbs_and_pads": {
+                "value": 0,
+                "source": "scripts/calibrate.py P24, 2026-12-07; red and black orbs and the red pad leave the wave's path as yellow ones do; green flips its gravity as blue does",
                 "confidence": "measured"
             }
         },
@@ -838,6 +988,21 @@
                     "value": 8.05,
                     "source": "scripts/calibrate.py P19, 2026-11-24; 1x",
                     "confidence": "measured"
+                },
+                "red": {
+                    "value": 14.31,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, pressed on the floor inside the orb, as yellow",
+                    "confidence": "measured"
+                },
+                "green": {
+                    "value": 11.18,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; gravity flips first, then this towards the new ceiling",
+                    "confidence": "measured"
+                },
+                "black": {
+                    "value": 15.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; towards the floor (the cube's and robot's is the fall cap)",
+                    "confidence": "measured"
                 }
             },
             "pad_impulse": {
@@ -849,6 +1014,11 @@
                 "pink": {
                     "value": 10.4,
                     "source": "scripts/calibrate.py P19, 2026-11-24; 1x, the cube's",
+                    "confidence": "measured"
+                },
+                "red": {
+                    "value": 20.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, no input",
                     "confidence": "measured"
                 }
             },
@@ -899,6 +1069,11 @@
                     "value": 6.72,
                     "source": "scripts/calibrate.py P21, 2026-11-24; 1x",
                     "confidence": "measured"
+                },
+                "red": {
+                    "value": 12.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, no input",
+                    "confidence": "measured"
                 }
             },
             "orb_impulse": {
@@ -910,6 +1085,21 @@
                 "pink": {
                     "value": 5.635,
                     "source": "scripts/calibrate.py P21, 2026-11-24; 1x",
+                    "confidence": "measured"
+                },
+                "red": {
+                    "value": 10.487,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, pressed on the floor inside the orb, as yellow",
+                    "confidence": "measured"
+                },
+                "green": {
+                    "value": 7.826,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; gravity flips first, then this towards the new ceiling",
+                    "confidence": "measured"
+                },
+                "black": {
+                    "value": 16.5,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; towards the floor (the cube's and robot's is the fall cap)",
                     "confidence": "measured"
                 }
             },
@@ -967,6 +1157,11 @@
                     "value": 6.24,
                     "source": "scripts/calibrate.py P23, 2026-11-27; 1x",
                     "confidence": "measured"
+                },
+                "red": {
+                    "value": 12.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, no input",
+                    "confidence": "measured"
                 }
             },
             "orb_impulse": {
@@ -978,6 +1173,21 @@
                 "pink": {
                     "value": 4.83,
                     "source": "scripts/calibrate.py P23, 2026-11-27; 1x",
+                    "confidence": "measured"
+                },
+                "red": {
+                    "value": 9.257,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x, pressed on the floor inside the orb, as yellow",
+                    "confidence": "measured"
+                },
+                "green": {
+                    "value": 6.708,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; gravity flips first, then this towards the new ceiling",
+                    "confidence": "measured"
+                },
+                "black": {
+                    "value": 14.0,
+                    "source": "scripts/calibrate.py P24, 2026-12-07; 1x; towards the floor (the cube's and robot's is the fall cap)",
                     "confidence": "measured"
                 }
             }

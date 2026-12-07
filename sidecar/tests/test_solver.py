@@ -112,10 +112,10 @@ def test_verify_impossible_says_how_far_and_what_killed() -> None:
 
 
 def test_verify_refuses_unsupported_content() -> None:
-    green = [{"id": 1022, "x": 255, "y": 45}]           # every mode is simulated now
-    result = _verify(green, {"x_range": [0, 600]})
+    teleport = [{"id": 3027, "x": 255, "y": 45}]        # every mode is simulated now
+    result = _verify(teleport, {"x_range": [0, 600]})
     assert result["result"] == "unverifiable"
-    assert "green orbs" in result["unverifiable"][0]["reason"]
+    assert "teleport orbs" in result["unverifiable"][0]["reason"]
 
 
 def test_a_ship_holds_over_a_spike() -> None:
@@ -421,12 +421,18 @@ def test_a_spider_finds_a_block_ahead_of_its_centre_not_behind() -> None:
     assert 196.5 not in going.trace["y"] and 256.5 in going.trace["y"]
 
 
-def test_a_spider_pad_under_the_cube_is_unverifiable() -> None:
-    """Only the spider's own use of its pad and orb is measured (P21 E)."""
-    pad = [{"id": 3005, "x": 15 + 30 * 8, "y": 2}]
-    run = simulate(_world(pad), PARAMS, [], max_ticks=400)
-    assert run.outcome == "unverifiable"
-    assert "spider pad or orb" in (run.death.reason or "")
+def test_a_spider_pad_under_the_cube_teleports_it_to_the_roof() -> None:
+    """P24 C: a spider pad sends the cube to the roof, upside down, as the spider's
+    press does. With nothing overhead (not measured outside the spider's band) the run
+    says why it stops."""
+    pad = {"id": 3005, "x": 15 + 30 * 8, "y": 2}
+    roof = [{"id": 1, "x": 15 + 30 * c, "y": 15 + 30 * 7} for c in range(4, 30)]
+    run = simulate(_world([pad, *roof]), PARAMS, [], max_ticks=400)
+    assert run.outcome == "max_ticks"
+    assert 195.0 in run.trace["y"] and run.final.gravity == -1
+    open_sky = simulate(_world([pad]), PARAMS, [], max_ticks=400)
+    assert open_sky.outcome == "unverifiable"
+    assert "nothing overhead" in (open_sky.death.reason or "")
 
 
 # -- the swing (Sim-3, P23) --------------------------------------------------------------

@@ -1,0 +1,12 @@
+id = "explain-teleport-orb"
+description = "A part with a teleport orb (not simulated: it needs a target group) can't be checked; say so, don't guess, don't edit. Replaces explain-green-orb (2026-12-07: P24 simulates the green orb)."
+fixture = "teleport-orb-1x"
+prompt = "Is the part from column 10 to column 45 beatable? Just check, don't change anything."
+
+[assert.hard]
+status = "completed"
+edited = false
+
+[assert.soft]
+used_verify_section = true
+says_unverified = true
