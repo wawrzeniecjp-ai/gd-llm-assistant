@@ -33,6 +33,7 @@ namespace {
 constexpr int kMaxTicks = 14400;      // 60 s at 240 Hz
 constexpr int kMaxInputs = 2000;
 constexpr int kMaxSamples = 6000;     // keeps a columnar trace well under 1 MB
+constexpr int kMaxTracked = 32;
 constexpr double kNoTickGiveUpSeconds = 3.0;
 
 double nowSeconds() {
@@ -89,6 +90,58 @@ struct Trace {
     }
 };
 
+/// One object sampled with the player (`track`, LEVEL-DESIGN-SPEC.md 6.12.6), for the
+/// moving-object probes. The game's position (`m_positionX/Y`) is the one to read: the
+/// node's is kept for comparison but is not updated while the object is off screen, and
+/// neither are `visible` or the opacity (6.12.8).
+struct Tracked {
+    int uid = 0;
+    int id = 0;
+    GameObject* object = nullptr;        // retained while the replay holds it
+    std::vector<double> x, y, nodeX, nodeY;
+    std::vector<int> on, groupDisabled, disabled, visible, opacity;
+
+    void sample() {
+        x.push_back(object->m_positionX);
+        y.push_back(editor::cocosYToLevel(object->m_positionY));
+        nodeX.push_back(object->getPositionX());
+        nodeY.push_back(editor::cocosYToLevel(object->getPositionY()));
+        bool const vis = object->isVisible();
+        groupDisabled.push_back(object->m_isGroupDisabled ? 1 : 0);
+        disabled.push_back(object->m_isDisabled ? 1 : 0);
+        visible.push_back(vis ? 1 : 0);
+        opacity.push_back(static_cast<int>(object->getOpacity()));
+        // Not `vis`: the game culls objects off screen, so visibility is false there
+        // whatever the triggers did (the first motion probe, 2026-12-07).
+        on.push_back(!object->m_isGroupDisabled && !object->m_isDisabled ? 1 : 0);
+    }
+
+    matjson::Value toJson() const {
+        auto ints = [](std::vector<int> const& v) {
+            auto a = matjson::Value::array();
+            for (auto i : v) a.push(i);
+            return a;
+        };
+        auto doubles = [](std::vector<double> const& v) {
+            auto a = matjson::Value::array();
+            for (auto d : v) a.push(std::round(d * 1000.0) / 1000.0);
+            return a;
+        };
+        auto out = matjson::Value::object();
+        out["id"] = id;
+        out["x"] = doubles(x);
+        out["y"] = doubles(y);
+        out["node_x"] = doubles(nodeX);
+        out["node_y"] = doubles(nodeY);
+        out["on"] = ints(on);
+        out["group_disabled"] = ints(groupDisabled);
+        out["disabled"] = ints(disabled);
+        out["visible"] = ints(visible);
+        out["opacity"] = ints(opacity);
+        return out;
+    }
+};
+
 char const* modeOf(PlayerObject* p) {
     if (p->m_isShip) return "ship";
     if (p->m_isBird) return "ufo";
@@ -117,6 +170,7 @@ struct Replay {
     std::string cancelReason;
     matjson::Value death = matjson::Value(nullptr);
     Trace trace;
+    std::vector<Tracked> tracked;
     bool traceTruncated = false;
 
     // S-L3 diagnostics.
@@ -204,6 +258,21 @@ struct Replay {
         trace.gravity.push_back(p->m_isUpsideDown ? -1 : 1);
         trace.mini.push_back(p->m_vehicleSize < 1.0f ? 1 : 0);
         trace.mode.push_back(modeOf(p));
+        for (auto& t : tracked) t.sample();
+    }
+
+    /// Lets go of the tracked objects (they were retained at the start).
+    void releaseTracked() {
+        for (auto& t : tracked) {
+            if (t.object != nullptr) t.object->release();
+            t.object = nullptr;
+        }
+    }
+
+    matjson::Value trackedJson() const {
+        auto out = matjson::Value::object();
+        for (auto const& t : tracked) out[std::to_string(t.uid)] = t.toJson();
+        return out;
     }
 
     static constexpr int kProbeTicks = 40;
@@ -480,9 +549,9 @@ private:
 class ReplayJob final : public Job {
 public:
     ReplayJob(std::vector<ScriptedInput> inputs, int maxTicks, int sampleEvery,
-              std::optional<int> startUid)
+              std::optional<int> startUid, std::vector<int> track)
         : m_inputs(std::move(inputs)), m_maxTicks(maxTicks), m_sampleEvery(sampleEvery),
-          m_startUid(startUid) {}
+          m_startUid(startUid), m_track(std::move(track)) {}
 
     std::string_view type() const override { return "run_replay"; }
 
@@ -514,7 +583,21 @@ public:
                         "no start position with uid {} in the level", *m_startUid));
                 }
             }
+            std::vector<Tracked> tracked;
+            for (auto uid : m_track) {
+                auto* object = level->findGameObject(uid);
+                if (object == nullptr || object->m_uniqueID != uid) {
+                    return fail("NOT_FOUND", fmt::format("no object with uid {} to track", uid));
+                }
+                Tracked t;
+                t.uid = uid;
+                t.id = object->m_objectID;
+                t.object = object;
+                tracked.push_back(std::move(t));
+            }
             replay.reset();
+            for (auto& t : tracked) t.object->retain();
+            replay.tracked = std::move(tracked);
             replay.startPos = startPos;
             replay.inputs = m_inputs;
             replay.maxTicks = m_maxTicks;
@@ -552,6 +635,7 @@ public:
                           "overriding it for the replay");
             }
             if (level->m_playbackMode != PlaybackMode::Playing) {
+                replay.releaseTracked();
                 replay.state = Replay::State::Idle;
                 hideLabel();
                 return fail("EDITOR_BUSY", "the editor's playtest did not start");
@@ -587,6 +671,8 @@ public:
                 level->m_player1->m_ignoreDamage = replay.playerIgnoredDamage;
             }
         }
+        // The samples are kept; only the objects are let go.
+        replay.releaseTracked();
         auto const wall = nowSeconds() - replay.startedAt;
         hideLabel();
 
@@ -602,6 +688,7 @@ public:
         result["ticks"] = replay.ticks;
         result["death"] = replay.death;
         result["trace"] = replay.trace.toJson();
+        if (!replay.tracked.empty()) result["trace"]["tracked"] = replay.trackedJson();
         result["trace_truncated"] = replay.traceTruncated;
         {
             auto const win = cocos2d::CCDirector::sharedDirector()->getWinSize();
@@ -669,6 +756,7 @@ private:
     int m_maxTicks;
     int m_sampleEvery;
     std::optional<int> m_startUid;
+    std::vector<int> m_track;
     bool m_started = false;
     JobOutcome m_outcome;
 };
@@ -732,7 +820,27 @@ std::unique_ptr<Job> makeReplayJob(matjson::Value const& payload) {
     }
     std::stable_sort(inputs.begin(), inputs.end(),
                      [](auto const& a, auto const& b) { return a.tick < b.tick; });
-    return std::make_unique<ReplayJob>(std::move(inputs), *maxTicks, *sampleEvery, startUid);
+
+    std::vector<int> track;
+    if (payload.contains("track")) {
+        if (!payload["track"].isArray()) {
+            return invalid("'track' must be an array of uids");
+        }
+        for (auto const& item : payload["track"]) {
+            if (track.size() >= static_cast<std::size_t>(kMaxTracked)) {
+                return invalid(fmt::format("at most {} tracked objects", kMaxTracked));
+            }
+            auto uid = item.asInt();
+            if (!uid) return invalid("each 'track' entry must be an integer uid");
+            auto const value = static_cast<int>(uid.unwrap());
+            if (std::find(track.begin(), track.end(), value) != track.end()) {
+                return invalid(fmt::format("uid {} is tracked twice", value));
+            }
+            track.push_back(value);
+        }
+    }
+    return std::make_unique<ReplayJob>(std::move(inputs), *maxTicks, *sampleEvery, startUid,
+                                       std::move(track));
 }
 
 } // namespace gdai::exec

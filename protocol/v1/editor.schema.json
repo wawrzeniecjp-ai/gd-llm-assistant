@@ -424,6 +424,13 @@
                 },
                 "max_ticks": { "type": "integer", "minimum": 1, "maximum": 14400, "default": 2400 },
                 "sample_every": { "type": "integer", "minimum": 1, "maximum": 240, "default": 1 },
+                "track": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "items": { "type": "integer" },
+                    "description": "Uids of objects to sample with the player (LEVEL-DESIGN-SPEC.md 6.12.6): each sample then also records their position and state, in trace.tracked."
+                },
                 "time_scale": { "type": "number", "minimum": 1, "maximum": 1, "description": "Fixed at 1 until spike S-L4." }
             },
             "additionalProperties": false
@@ -460,7 +467,26 @@
                         "grounded": { "type": "array", "items": { "type": "integer" } },
                         "gravity": { "type": "array", "items": { "type": "integer" } },
                         "mini": { "type": "array", "items": { "type": "integer" } },
-                        "mode": { "type": "array", "items": { "type": "string" } }
+                        "mode": { "type": "array", "items": { "type": "string" } },
+                        "tracked": {
+                            "type": "object",
+                            "description": "Per tracked uid (as a string), columns aligned with tick. x/y: the object's game position (m_positionX/Y); node_x/node_y: its node's position; both level units. on: 1 unless group-disabled or disabled. node_x/node_y, visible and opacity are not updated while the object is off screen (LEVEL-DESIGN-SPEC.md 6.12.8); read x/y.",
+                            "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                    "id": { "type": "integer" },
+                                    "x": { "type": "array", "items": { "type": "number" } },
+                                    "y": { "type": "array", "items": { "type": "number" } },
+                                    "node_x": { "type": "array", "items": { "type": "number" } },
+                                    "node_y": { "type": "array", "items": { "type": "number" } },
+                                    "on": { "type": "array", "items": { "type": "integer" } },
+                                    "group_disabled": { "type": "array", "items": { "type": "integer" } },
+                                    "disabled": { "type": "array", "items": { "type": "integer" } },
+                                    "visible": { "type": "array", "items": { "type": "integer" } },
+                                    "opacity": { "type": "array", "items": { "type": "integer" } }
+                                }
+                            }
+                        }
                     }
                 },
                 "trace_truncated": { "type": "boolean" },

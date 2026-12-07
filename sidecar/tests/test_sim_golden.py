@@ -36,6 +36,10 @@ def _cases():
 @pytest.mark.parametrize(("objects", "run"), list(_cases()))
 def test_golden_replay(objects, run) -> None:
     world = world_from_objects(objects, ROLES)
+    if world.unsupported:
+        # Recorded to measure what the simulator then declines (a dash orb pointing
+        # down, 6.12.8): verify_section calls such a span unverifiable, so not compared.
+        pytest.skip(world.unsupported[0]["reason"])
     # Two extra ticks: the game numbers a death caught mid-step by completed ticks.
     if "start" in run:
         # From a start position: already moving at sim tick 1, one tick ahead of the game
@@ -56,13 +60,23 @@ def test_golden_replay(objects, run) -> None:
     trace = run["trace"]
     died = run["outcome"] == "death"
     last = trace["tick"][-1]
+    # M11's probes (cal_motion): triggers move or switch off tracked objects, which the
+    # simulator does not follow yet. Up to the first such change the level is static, so
+    # the run is compared up to there (alpha alone changes nothing: compared whole).
+    changes = [m[k] for m in (run.get("motion") or {}).values()
+               for k in ("first_move_tick", "first_off_tick") if k in m]
+    until = min(changes) if changes else None
     for tick, x, y in zip(trace["tick"], trace["x"], trace["y"], strict=True):
+        if until is not None and tick >= until:
+            break
         if died and tick == last:
             continue  # the death sample is labelled one tick apart; compared below
         if tick not in simulated:
             continue  # tick 0 from a start position: before the simulator's first sample
         sx, sy = simulated[tick]
         assert abs(sx - x) <= MAX_DX and abs(sy - y) <= MAX_DY, (tick, (x, y), (sx, sy))
+    if until is not None:
+        pytest.skip(f"moving objects from tick {until}: compared up to there (M11)")
     if result.outcome == "unverifiable":
         # A probe recorded before its fit: matched up to where Sim-2 stops, not wrong.
         pytest.skip((result.death.reason if result.death else None) or "unverifiable")

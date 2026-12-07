@@ -107,8 +107,11 @@ class Runner:
         self.failures = 0
 
     async def replay(self, inputs: list[dict[str, Any]], max_ticks: int,
-                     start_pos: int | None = None) -> dict[str, Any]:
+                     start_pos: int | None = None,
+                     track: list[int] | None = None) -> dict[str, Any]:
         payload: dict[str, Any] = {"inputs": inputs, "max_ticks": max_ticks}
+        if track:
+            payload["track"] = track
         if start_pos is not None:
             payload["start"] = {"kind": "start_pos", "uid": start_pos}
         response = await self.server.request("run_replay", payload, timeout=120)

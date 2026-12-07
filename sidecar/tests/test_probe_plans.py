@@ -315,3 +315,108 @@ def test_p24_runs_end_to_end_against_a_fake_game(tmp_path, monkeypatch) -> None:
     asyncio.run(calibrate.probe_remaining_orbs(calibrate.Runner(game), out))
     assert game.replays == len(calibrate.p24_plan()) == len(out["P24_orbs"])
     assert (tmp_path / "fixtures" / "cal_remaining_orbs.json").exists()
+
+
+# -- M11: probe_motion.py (LEVEL-DESIGN-SPEC.md 6.12.6) ----------------------------------
+
+probe_motion = pytest.importorskip("probe_motion")
+
+
+def _motion_runs() -> list:
+    return [run for plan in probe_motion.PLANS.values() for run in plan()]
+
+
+def test_motion_plans_are_sound() -> None:
+    runs = _motion_runs()
+    labels = [label for label, *_ in runs]
+    assert len(labels) == len(set(labels))
+    assert 100 <= len(runs) <= 160                       # under ten minutes in the game
+    for label, objects, triggers, inputs, max_ticks, meta in runs:
+        assert all(o["x"] < probe_motion.CLEAR_X for o in objects), label
+        assert all(t["x"] < probe_motion.CLEAR_X for t in triggers), label
+        ticks = [i["tick"] for i in inputs]
+        assert ticks == sorted(ticks) and all(0 <= t < max_ticks for t in ticks), label
+        if meta["probe"] != "DASH":
+            assert any(o.get("track") for o in objects), label
+        assert sum(bool(o.get("track")) for o in objects) <= 32, label
+
+
+def test_motion_triggers_target_groups_the_objects_hold() -> None:
+    """A move, alpha or toggle aimed at a group no object holds would record nothing."""
+    for label, objects, triggers, *_rest in _motion_runs():
+        groups = {g for o in objects for g in (o.get("properties") or {}).get("groups", [])}
+        spawned = {t["props"].get("groups") for t in triggers} - {None}
+        for t in triggers:
+            target = t["props"].get("targetGroupID")
+            if t["type"] == probe_motion.SPAWN:
+                assert target in spawned, label
+            else:
+                assert target in groups, label
+
+
+def test_the_spawn_delay_goes_in_key_63() -> None:
+    save = probe_motion.pm7_plan()[1][2][0]["save"].split(",")
+    pairs = dict(zip(save[::2], save[1::2], strict=True))
+    assert pairs["1"] == "1268" and pairs["63"] == "0.1" and "557" not in pairs
+
+
+def test_motion_platform_presses_land_on_the_step() -> None:
+    """PM4, PM6 and PM9 press so the simulated cube lands on the platform; the moves
+    start after it has landed."""
+    for label, objects, triggers, inputs, _max, meta in _motion_runs():
+        if meta["probe"] not in ("PM4", "PM9") or not inputs:
+            continue
+        run = probe_motion.simulate(
+            probe_motion.world_from_objects(
+                [{k: v for k, v in o.items() if k != "track"} for o in objects],
+                probe_motion.ROLES),
+            probe_motion.PARAMS, inputs[:2], max_ticks=probe_motion.tick_at_x(
+                min(t["x"] for t in triggers)))
+        assert run.outcome == "max_ticks", label
+        assert run.final.y == pytest.approx(45.0) and run.final.grounded, label
+
+
+def test_pm8_sweep_straddles_the_landing() -> None:
+    plan = probe_motion.pm8_plan()
+    xs = [meta["trigger_x"] for *_r, meta in plan]
+    landing = plan[0][-1]["landing_x"]
+    assert min(xs) < landing - 15 and max(xs) > landing + 8
+
+
+class _FakeMotionGame(_FakeGame):
+    async def request(self, type_name: str, payload: dict, timeout: float = 0.0):
+        if type_name == "create_objects_from_strings":
+            return _Response({"created": list(range(len(payload["objects"])))})
+        if type_name == "run_replay":
+            self.replays += 1
+            tracked = {str(u): {"id": 1, "x": [0.0, 30.0], "y": [0.0, 0.0],
+                                "node_x": [0.0, 30.0], "node_y": [0.0, 0.0],
+                                "on": [1, 1], "opacity": [255, 255]}
+                       for u in payload.get("track", [])}
+            return _Response({"outcome": "max_ticks", "ticks": payload["max_ticks"],
+                              "trace": {"tick": [0, 1], "x": [0.0, 1.3], "y": [15.0, 15.0],
+                                        "vy": [0.0, 0.0], "grounded": [1, 1],
+                                        "mode": ["cube", "cube"], "gravity": [1, 1],
+                                        "mini": [0, 0], "tracked": tracked}})
+        return await super().request(type_name, payload, timeout)
+
+
+def test_motion_probe_runs_end_to_end_against_a_fake_game(tmp_path, monkeypatch) -> None:
+    import asyncio
+
+    monkeypatch.setattr(probe_motion, "FIXTURE", tmp_path / "cal_motion.json")
+    monkeypatch.setattr(probe_motion, "RAW", tmp_path / "PM.json")
+    monkeypatch.setattr(probe_motion, "REPORT", tmp_path / "report.json")
+    game = _FakeMotionGame()
+    runner = calibrate.Runner(game)
+    runs: list = []
+    raw: list = []
+    report: list = []
+    for plan in probe_motion.pm4_plan():
+        asyncio.run(probe_motion.record(runner, runs, raw, report, plan))
+    probe_motion.save(runs, raw, report)
+    assert game.replays == len(runs) == 5
+    moved = report[0]["motion"]["object 0"]
+    assert moved["first_move_tick"] == 1 and moved["player_x_at_first_move"] == 1.3
+    assert runs[0]["trace"]["tracked"]
+    assert (tmp_path / "cal_motion.json").exists()

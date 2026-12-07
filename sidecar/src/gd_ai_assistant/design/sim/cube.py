@@ -485,6 +485,8 @@ class Cube:
     boost: int = 0
     #: Dashing (a dash orb, P24 B): y and vy hold, no gravity, until the release.
     dash: bool = False
+    #: An angled dash climbs this much y per unit of x (the orb's tan(-rotation), 6.12.8).
+    dash_slope: float = 0.0
     #: The spider after a black orb fired on the ground: it teleports on the next move.
     rebound: bool = False
     #: After a red orb or pad, the ship, ufo and swing are not held to their speed cap
@@ -500,14 +502,14 @@ class Cube:
         return (round(self.y * 2) / 2, round(self.vy * 20) / 20, self.speed, self.grounded,
                 self.holding, self.buffered, self.used, self.snap, self.mode, self.gravity,
                 self.mini, self.bounds, self.boost, self.dash, self.rebound,
-                self.uncapped)
+                self.uncapped, self.dash_slope)
 
     def copy(self) -> Cube:
         return Cube(self.x, self.y, self.vy, self.speed, self.grounded, self.holding,
                     self.buffered, self.used, self.touching_orbs, self.dead,
                     self.was_grounded, self.snap, self.ground_x, self.mode, self.gravity,
                     self.mini, self.bounds, self.unverifiable, self.boost, self.dash,
-                    self.rebound, self.uncapped)
+                    self.rebound, self.uncapped, self.dash_slope)
 
 
 @dataclass
@@ -610,6 +612,9 @@ def _move_dash(cube: Cube, p: CubeParams) -> None:
     cube.vy = 0.0
     cube.grounded = False
     cube.snap = None
+    # An angled dash (6.12.8): x as ever, y along the orb's slope on screen, whatever
+    # the gravity, from the first dash move.
+    cube.y += p.dx[cube.speed] * cube.dash_slope
 
 
 def _robot_boost(cube: Cube, p: CubeParams) -> None:
@@ -1110,6 +1115,7 @@ def _fire_flight_orb(cube: Cube, p: CubeParams, near: Iterable[Body] = ()) -> bo
     if not cube.touching_orbs or p.flight is None:
         return False
     orb = cube.touching_orbs[0]
+    cube.dash_slope = orb.slope
     color = orb.variant or "yellow"
     if cube.mode == "wave" and color not in ("blue", "green", "spider", *DASH_COLORS):
         return False
@@ -1265,6 +1271,7 @@ def commands(cube: Cube, p: CubeParams, actions: Iterable[str],
 def _fire_orb(cube: Cube, p: CubeParams, near: Iterable[Body] = ()) -> None:
     if cube.buffered and cube.touching_orbs and cube.mode in GROUND_MODES:
         orb = cube.touching_orbs[0]
+        cube.dash_slope = orb.slope
         color = orb.variant or "yellow"
         if cube.mini and cube.mode == "robot":
             # The mini cube's are 0.8 of its own, as its jump (P24 F: red 12.343).

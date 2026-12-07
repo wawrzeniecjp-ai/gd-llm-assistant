@@ -1321,8 +1321,8 @@ With the swing, every mode in Sim-2 and Sim-3 has golden traces. What stays unve
 is listed by `verify_section`: a mini cube's or robot's orbs, a mini cube squeezed under
 a low block, a flying player meeting a block from below between the push and kill
 depths, and the green, black, red, dash and teleport orbs. (Since P24, 2026-12-07, only
-the teleport orb, angled dash orbs, a mini robot's orbs and a green orb fired on a block
-remain of those orbs: §6.10.3.)
+the teleport orb, a dash orb pointing down or steeper than 45 degrees, a mini robot's
+orbs and a green orb fired on a block remain of those orbs: §6.10.3, §6.12.8.)
 
 **Sim-3 mode evals (2026-11-27, not run yet).** Four cases, as the Sim-2 ones:
 - `robot-steps`: steps of one, two and three blocks, so the jumps need different holds
@@ -1396,8 +1396,9 @@ P19-P23 were. It fits nothing; the traces are read offline. Parts:
   release, in every mode. The pink dash flips gravity first.
   - In the swing, its own flip still comes on the next move.
   - Only the flat dash is measured. The rotated runs were sent with `rotation` outside
-    `properties`, so create_objects ignored it. They are dropped from the fixture, and
-    an angled or flipped dash orb is unverifiable.
+    `properties`, so create_objects ignored it. They are dropped from the fixture.
+    Angled dashes were measured on 2026-12-07 (§6.12.8): one pointing up, to 45
+    degrees, is simulated; pointing down, steeper or flipped stays unverifiable.
 - **Spider orb and pad:** in every mode, the spider's teleport to the surface opposite
   (vy 1, gravity flipped). The orb takes the press with it: the wave climbed upside down
   on the next move, as if released.
@@ -1431,9 +1432,9 @@ Moving objects are the first of the three: §6.12, milestone M11.
 
 ## 6.12 Moving objects (M11, DRAFT 2026-12-06)
 
-**Status: proposed; scope agreed 2026-12-06.** Nothing here is built. Every claim about the
-game below is an assumption until its probe (6.12.6) confirms it; where a probe disagrees,
-the probe wins and this section is amended.
+**Status: probes run 2026-12-07 (6.12.8); the simulator side is not built yet.** The
+claims in 6.12.3 and 6.12.4 were assumptions; 6.12.8 says which ones the probes confirmed
+and which they changed, and 6.12.8 wins where the two disagree.
 
 **Decisions (2026-12-06, owner):**
 - Moving platforms the player stands on are in v1. The carry rule (6.12.4) is built from
@@ -1543,6 +1544,17 @@ on}}`). Each probe builds its objects in a transaction and reverts it, as calibr
 | P-M8 | Order within a tick | A block moving up onto a cube's landing at the landing tick |
 | P-M9 | Riding: a platform moving down fast (does the cube stay on it?), a jump from a rising platform (inherited velocity?), walking off a platform's moving edge | Platform under the run moved down 3 cells in 0.1 s and in 1 s; a press while it rises; a sideways move under the cube |
 
+**Built and run 2026-12-07** (127 runs, all completed; results in 6.12.8). `run_replay` takes `track` (up to 32 uids) and returns
+`trace.tracked`: per uid, the game position (`m_positionX/Y`) and the node's, `on`, and
+the raw flags (group-disabled, disabled, visible, opacity). Both positions are kept
+until the probes show which one a move changes during the editor's playtest.
+`scripts/probe_motion.py` runs P-M1 to P-M9 (127 runs with the angled dash orbs
+P24 B missed, about 6 minutes). It writes `cal_motion.json` (compact goldens with the
+tracked columns), `build/calibration-raw/PM.json` and `build/motion-report.json`, with
+each tracked object's first and last moving tick and the player's x at that tick.
+Its plans are checked offline in `test_probe_plans.py`. The spawn trigger's delay is
+save key 63: the property table's name `spawnDelay` resolves to 557.
+
 Golden traces: every probe's run becomes a golden trace (6.10) with the tracked objects in
 it; the simulator must reproduce the player's trace and the tracked positions within the
 existing tolerances.
@@ -1558,6 +1570,97 @@ existing tolerances.
 - solver performance within 6.8.4 on a section with 50 moving objects;
 - an eval case, "a moving-platform section on the beat", passing hard checks in 2 of 3
   seeds.
+
+### 6.12.8 What the probes found (2026-12-07)
+
+127 runs, all of which completed: `cal_motion.json`, `build/calibration-raw/PM.json`,
+`build/motion-report.json`. In what follows, **f** is the first sampled tick at which the
+player's x is at or past the trigger's x. The `trace.x` of that tick is the position after
+that tick's step. This held at 1x and 3x, for a trigger 0.11 units below the player's x
+and for one 0.11 units above it (no offset, so the activation point is the player's
+centre).
+
+**Timing (P-M1, P-M6, P-M7).**
+
+| Trigger | When it acts |
+| --- | --- |
+| Move | The object's first change shows at f+2. Its progress at tick k is `(k − f − 1) / (240 × duration)`, clamped to [0, 1]. A 0.5 s move ends at f+121. An instant move jumps whole at f+2 |
+| Toggle | `m_isGroupDisabled` is set at f |
+| Alpha | The opacity changes at f+1 |
+| Spawn with delay d > 0 | The spawned move behaves as if fired at f + 240d − 1. With 0.1, 0.5 and 1 s it first moved at f+25, f+121 and f+241. With delay 0 it behaves as a direct move (f+2) |
+
+**Easing (P-M2).** All 19 easings match the standard cocos2d formulas to within 0.09
+units, at rates 1, 2 and 3:
+- `ease_in`, `ease_out` and `ease_in_out` take the rate as their exponent;
+- the elastics take the rate as their period;
+- sine, back, bounce and exponential ignore the rate.
+
+The largest error is at the end of the exponential and elastic outs, where the game stops
+at 0.999 of the offset (284.91 against 285 for 3 cells). It is a formula table, as
+6.12.3 planned. The tolerance is the goldens' (0.5).
+
+**Moves add (P-M3).** Two moves on one group at once give the sum of their offsets, on
+different axes, on the same axis and overlapping, and two instant ones at the same x.
+
+**Toggle and alpha (P-M6).**
+- Toggle-off removes collision: the cube ran through the wall and fell through the step.
+- Alpha 0 does **not**. Instant or over 0.5 s, the cube died on the wall and landed on
+  the step.
+- So 6.12.2's alpha assumption holds: opacity is decoration only.
+
+**Carrying (P-M4, P-M9).**
+- A grounded cube on a platform moving up or down moves with it on the same tick
+  (`y = top + 15`, still grounded, vy 0). This held at 0.375 and 0.5 units a tick, and
+  at 1.5 rising.
+- A platform dropping faster than gravity leaves the cube airborne. On a 3.75 units/tick
+  drop, it fell from vy 0 under normal gravity and landed where the platform ended up.
+- An **instant** move up of 2 cells left the cube behind: no overlap, so no push; it
+  then fell to the floor.
+- A jump from a rising platform starts at the ordinary jump velocity (11.18). It gets
+  nothing from the platform: rising at 0.375 and at 1.5 units a tick, both jumps peaked
+  63.7 above their take-off.
+- Sideways motion does not move the cube. It walks off the moving edge on the exact tick
+  its left edge passes the platform's right edge, in either direction.
+
+**Moving into the player (P-M5, P-M8).**
+- **From below** (P-M8): a block rising a whole cell in one tick into the cube never
+  killed it. That held in all 12 runs, falling or standing on the floor. The cube is put
+  on top (y = top + 15, grounded) on that tick, and on the next it is **launched at vy
+  20.0**. That is new: the carry rule above holds for slow rises, so where between
+  1.5 units a tick and 30 the launch begins is unmeasured. Until a probe brackets it, a
+  rise faster than 1.5 units a tick under a grounded player is unverifiable.
+- **From above** (P-M5): a dropping block kills when it reaches the cube's inner hitbox.
+  It killed at block bottom 18 but not at 19.5, with the cube's centre at 15. That is the
+  static inner-hitbox rule; the cube is never pushed down.
+- **From the side** (P-M5): a block sliding at 1.5 units a tick into the cube killed it.
+  It struck while the cube's centre was 6.1 units short of the block's face; a static
+  wall kills between 2.8 and 4.1 units short. So a moving side contact kills earlier than
+  the static rule. That will be fitted to the golden trace when the simulator is built,
+  not guessed now.
+- A spike moved into the path kills, and one moved out of it in time does not.
+
+**Angled dash orbs (DASH; P24 B had sent the rotation where the game ignored it).**
+- The cube keeps its horizontal speed. Each tick while the press is held, it climbs
+  `dx × tan(−rotation)` (-45: 1.298, -20: 0.473), on every dash move: the same moves
+  the flat dash holds y on (P24 B), to one move after the release. Then gravity starts
+  again from vy 0. Simulated since 2026-12-07 for -45 to 0 (`Body.slope`), all four
+  upward runs within the goldens' tolerance. The orb's 36-unit touch box is taken
+  unrotated: the runs pressed mid-touch, so the edges of an angled orb's window are
+  unmeasured.
+- The direction is on screen: the pink dash at -45 climbs the same way, its gravity
+  flipped.
+- Pointed down on the floor (45, 90), the dash only slides along the floor.
+- The pink dash at 45 slid upside down on the floor and died 27 ticks later, which is
+  not understood. Pointed down in the air, and vertical angles, are not measured.
+  So a dash orb pointing down, steeper than 45 degrees or flipped stays unverifiable,
+  and its three runs are skipped by the golden test with that reason.
+
+**Reading the tracked objects.**
+- Use `m_positionX/Y` (`x`, `y`). The node's position (`node_x/node_y`) is not updated
+  while the object is off screen, so it lags.
+- `visible` is false off screen too (culling). So the mod's `on` now reads only the
+  group-disabled and disabled flags: the 2026-12-07 recording's `on` is wrong off screen.
+- Opacity also reads 0 off screen.
 
 ---
 

@@ -23,8 +23,11 @@ SIM1_ROLES = frozenset({Role.SOLID, Role.HAZARD, Role.ORB, Role.PAD, Role.PORTAL
 SIM1_ORBS = frozenset({"yellow", "pink", "blue", "spider", "red", "green", "black",
                        "dash", "gravity_dash"})
 SIM1_PADS = frozenset({"yellow", "pink", "blue", "spider", "red"})
-#: Dash orbs dash along their angle; only the flat one is measured (P24 B).
+#: Dash orbs dash along their angle. Measured flat (P24 B) and pointing up, at -20 and
+#: -45 degrees (6.12.8): the cube climbs tan(-rotation) per unit of x. Pointing down,
+#: steeper than 45 or flipped is not measured.
 _DASH_ORBS = frozenset({"dash", "gravity_dash"})
+_DASH_STEEPEST = 45.0
 #: Triggers that move, hide or disable a group: move, alpha, toggle, rotate, follow and
 #: scale. On a group holding gameplay objects they change the level as it plays, which
 #: the simulator does not follow (LEVEL-DESIGN-SPEC.md 12.4).
@@ -75,6 +78,8 @@ class Body:
     radius: float = 0.0          # > 0: a circle centred at (cx, cy)
     cx: float = 0.0
     cy: float = 0.0
+    #: A dash orb's direction, as y per unit of x on screen (0: flat; 6.12.8).
+    slope: float = 0.0
 
     def touches(self, player: Box) -> bool:
         if self.radius > 0:
@@ -154,6 +159,11 @@ class World:
         return [u for u in self.unsupported if x1 <= u["x"] <= x2]
 
 
+def _signed(rotation: float) -> float:
+    """A rotation in [-180, 180)."""
+    return ((rotation + 180.0) % 360.0) - 180.0
+
+
 def body_for(uid: int, entry: RoleEntry, x: float, y: float, *, rotation: float = 0.0,
              scale_x: float = 1.0, scale_y: float = 1.0, flip_x: bool = False,
              flip_y: bool = False) -> Body | dict[str, Any] | None:
@@ -169,8 +179,11 @@ def body_for(uid: int, entry: RoleEntry, x: float, y: float, *, rotation: float 
     elif entry.role is Role.PAD and entry.variant not in SIM1_PADS:
         reason = f"{entry.variant} pads are not simulated yet"
     elif entry.role is Role.ORB and entry.variant in _DASH_ORBS and (
-            abs(((rotation + 180.0) % 360.0) - 180.0) > 1e-3 or flip_x or flip_y):
-        reason = "a dash orb at an angle or flipped is not measured yet"
+            not -_DASH_STEEPEST - 1e-3 <= _signed(rotation) <= 1e-3 or flip_x or flip_y):
+        reason = ("a dash orb pointing down, steeper than 45 degrees or flipped is not "
+                  "measured yet")
+    elif entry.role is Role.ORB and entry.variant in _DASH_ORBS:
+        pass                          # a measured angle; its box is taken unrotated
     elif abs(rotation / 90.0 - round(rotation / 90.0)) > 1e-3:
         reason = f"rotation {rotation:g} is not a multiple of 90"
     elif entry.hitbox is None:
@@ -179,11 +192,17 @@ def body_for(uid: int, entry: RoleEntry, x: float, y: float, *, rotation: float 
         return {"uid": uid, "id": entry.id, "x": x, "y": y, "reason": reason}
     hb = entry.hitbox
     assert hb is not None
+    slope = 0.0
+    if entry.role is Role.ORB and entry.variant in _DASH_ORBS:
+        slope = math.tan(math.radians(-_signed(rotation)))
+        # Its touch box is kept unrotated: the probes pressed mid-touch, so where an
+        # angled orb's window starts and ends is not measured (6.12.8).
+        rotation = 0.0
     box = _box(x, y, hb, rotation, scale_x, scale_y, flip_x, flip_y)
     if hb.is_circle:
         return Body(uid, entry.id, entry.role, entry.variant, box,
-                    radius=hb.radius * max(scale_x, scale_y), cx=x, cy=y)
-    return Body(uid, entry.id, entry.role, entry.variant, box)
+                    radius=hb.radius * max(scale_x, scale_y), cx=x, cy=y, slope=slope)
+    return Body(uid, entry.id, entry.role, entry.variant, box, slope=slope)
 
 
 def world_from_model(model: LevelModel) -> World:

@@ -102,10 +102,22 @@ def test_the_swings_own_flip_comes_during_a_dash() -> None:
     assert at(r, PRESS + 11, "y") == pytest.approx(15.0)
 
 
-def test_an_angled_dash_orb_is_not_simulated() -> None:
-    world = world_from_objects([{"id": DASH, **ORB, "properties": {"rotation": 45}}],
+@pytest.mark.parametrize("rotation", [45, 90, -60, 180])
+def test_a_dash_orb_pointing_down_or_steep_is_not_simulated(rotation) -> None:
+    world = world_from_objects([{"id": DASH, **ORB, "properties": {"rotation": rotation}}],
                                ROLES)
-    assert any("angle" in u["reason"] for u in world.unsupported)
+    assert any("dash orb" in u["reason"] for u in world.unsupported)
+
+
+@pytest.mark.parametrize(("color", "rotation"), [(DASH, -45), (DASH, -20), (PINK_DASH, -45)])
+def test_an_upward_dash_climbs_along_its_angle(color, rotation) -> None:
+    """6.12.8: x as ever, y + dx * tan(-rotation) a move, on screen whatever the gravity."""
+    import math
+    r = run([{"id": color, **ORB, "properties": {"rotation": rotation}}],
+            tap(PRESS, hold=30))
+    climb = at(r, PRESS + 20, "y") - at(r, PRESS + 10, "y")
+    dx = at(r, PRESS + 20, "x") - at(r, PRESS + 10, "x")
+    assert climb == pytest.approx(dx * math.tan(math.radians(-rotation)), abs=1e-3)
 
 
 @pytest.mark.parametrize("mode_portal", [13, 111, 47, 1933])

@@ -25,9 +25,10 @@ presses jump higher: a tap under one block, a full hold about three and a half),
 press teleports it to the opposite surface and flips gravity; a spike overhead kills it) and
 swing (each press flips gravity, in the air too). With blocks, slabs, hazards, speed,
 gravity, size and mode portals, and every orb and pad but two: yellow, pink, blue, red,
-green, black, both dash orbs (flat ones), and spider orbs and pads in any mode.
+green, black, both dash orbs (flat, or pointing up to 45 degrees), and spider orbs and
+pads in any mode.
 
-Not yet: the teleport orb, the custom (toggle) orb, a dash orb at an angle, a mini
+Not yet: the teleport orb, the custom (toggle) orb, a dash orb pointing down, a mini
 robot's orbs, a green orb fired standing on a block, a grounded mini cube squeezed under
 a low block, and some flying modes meeting a block from below.
 Group moves, alpha and toggle triggers on gameplay also make a span unverifiable. The
